@@ -88,7 +88,7 @@ W ramach drugiego etapu projektu (zgodnie z wymaganiami Laboratorium 3) zaimplem
 
 ## Etap 3 - Architektura warstwowa, nawigacja i CRUD
 
-> Uwaga: warstwa ViewModel / repozytorium / ekrany CRUD (`viewmodel/`, `data/`, `ui/IncydentScreens.kt`) jest w repozytorium, ale aktualny `App()` używa pięciu ekranów z `Ekrany.kt` i nie jest z nią połączony.
+> Uwaga: warstwa ViewModel / repozytorium / ekrany CRUD (`viewmodel/`, `data/`, `ui/IncydentScreens.kt`) jest w repozytorium, ale aktualny `App()` używa pięciu ekranów z `Ekrany.kt` i nie jest z nią połączony. Od Etapu 4 `App()` korzysta natomiast z ViewModeli warstwy sieci (`AlertyViewModel`, `TrzesieniaViewModel` → interfejsy API → Ktor) – opis w sekcji Etap 4.
 
 1. **Podział na warstwy** (`shared/src/commonMain/.../projekt`):
    - **UI** – `App.kt`, `ui/IncydentScreens.kt` (lista, formularz; Compose, bez logiki biznesowej),
@@ -118,6 +118,222 @@ W ramach drugiego etapu projektu (zgodnie z wymaganiami Laboratorium 3) zaimplem
 
 ---
 
+## Etap 4 - integracja z API
+
+W czwartym etapie (Laboratorium 5) aplikacja pobiera i wysyła dane przez sieć. Warstwa sieci leży w `shared/src/commonMain/.../projekt/network/`, więc działa tak samo na Androidzie (silnik OkHttp) i iOS (silnik Darwin). Przepływ danych: **UI (ekrany, bezstanowe) ← `StateFlow` ← ViewModel ← interfejs API ← implementacja Ktor ← `HttpClient`**.
+
+### 5.1 Punkt wyjścia
+
+Stan po Etapie 3 oznaczono w repozytorium tagiem `etap-3` (`git checkout etap-3` przywraca wersję sprzed integracji z API).
+
+### 5.2 Wybrane API
+
+| | **ntfy.sh** (alerty ewakuacyjne – odczyt i zapis) | **USGS Earthquake API** (trzęsienia ziemi – odczyt) |
+|---|---|---|
+| Adres bazowy | `https://ntfy.sh` | `https://earthquake.usgs.gov` |
+| Uwierzytelnienie | brak (publiczne tematy; opcjonalnie konto/token na własnym serwerze) | brak |
+| Limity | publiczna instancja: ok. 250 wiadomości dziennie na adres IP, seria ok. 60 żądań, potem limitowanie; wiadomości przechowywane ok. 12 h | brak sztywnego limitu, zalecane rozsądne użycie; maks. 20 000 zdarzeń w jednym zapytaniu |
+| Licencja | oprogramowanie open source (Apache 2.0 / GPLv2) | dane w domenie publicznej (agencja rządu USA) |
+| Endpointy | `GET /{temat}/json?poll=1&since=12h` – lista wiadomości (NDJSON)<br>`POST /` – publikacja wiadomości w formacie JSON | `GET /fdsnws/event/1/query?format=geojson&minmagnitude=4.5&orderby=time&limit=20` |
+
+Temat alertów to stała `KtorAlertyApi.TEMAT_ALERTOW = "ewakuacja-pollub-alerty"` – nie jest sekretem, ale każdy, kto zna nazwę, może go czytać i do niego pisać.
+
+**Przykład odpowiedzi ntfy** (odpowiedź to NDJSON – jeden obiekt JSON w każdej linii; pierwsza linia to rzeczywista odpowiedź `curl` z publicznego tematu testowego, druga – przykład wiadomości publikowanej przez aplikację; pola `title`, `priority`, `tags` są opcjonalne):
+
+```json
+{"id":"dcSeQWCqF0Pk","time":1796002239,"expires":1796045439,"event":"message","topic":"mytopic","message":"triggered"}
+{"id":"m1","time":1796000100,"expires":1796043300,"event":"message","topic":"ewakuacja-pollub-alerty","title":"Zagrożenie pożarowe","message":"Zgłaszający: Jan Kowalski\nLiczba osób w grupie: 4\nPILNE wezwanie pomocy","priority":5,"tags":["rotating_light","zgloszenie"]}
+```
+
+**Przykład odpowiedzi USGS** (skrócony, `curl` z 30.11.2026):
+
+```json
+{
+  "type": "FeatureCollection",
+  "metadata": { "title": "USGS Earthquakes", "status": 200, "api": "2.8.4", "limit": 2 },
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {
+        "mag": 5.3, "place": "northern Mid-Atlantic Ridge", "time": 1796034839363,
+        "url": "https://earthquake.usgs.gov/earthquakes/eventpage/us6000uehk",
+        "alert": null, "tsunami": 0, "status": "reviewed", "type": "earthquake",
+        "title": "M 5.3 - northern Mid-Atlantic Ridge"
+      },
+      "geometry": { "type": "Point", "coordinates": [-46.3452, 23.8036, 10] },
+      "id": "us6000uehk"
+    }
+  ]
+}
+```
+
+**Uzasadnienie wyboru:** ntfy.sh pozwala bez klucza i rejestracji zarówno odczytywać, jak i publikować komunikaty, więc pasuje do rozsyłania alertów ewakuacyjnych i do wysyłania zgłoszeń z formularza (zapis przez API). USGS dostarcza wiarygodne, aktualne dane o zagrożeniach sejsmicznych w prostym formacie GeoJSON i w domenie publicznej, co uzupełnia temat bezpieczeństwa o zagrożenia naturalne. Oba API są darmowe, działają przez HTTPS i nie wymagają przechowywania sekretów w aplikacji mobilnej.
+
+### 5.3 Zależności i konfiguracja klienta HTTP
+
+Wersje w `gradle/libs.versions.toml` (zgodne z Kotlin 2.4.21, AGP 9.1.1, Compose Multiplatform 1.12.2):
+
+| Biblioteka | Wersja | Zestaw źródeł |
+|---|---|---|
+| `io.ktor:ktor-client-core`, `ktor-client-content-negotiation`, `ktor-serialization-kotlinx-json` | 3.6.2 | `commonMain` |
+| `io.ktor:ktor-client-okhttp` | 3.6.2 | `androidMain` |
+| `io.ktor:ktor-client-darwin` | 3.6.2 | `iosMain` |
+| `org.jetbrains.kotlinx:kotlinx-serialization-json` + wtyczka `org.jetbrains.kotlin.plugin.serialization` | 1.13.0 / 2.4.21 | `commonMain` |
+| `org.jetbrains.kotlinx:kotlinx-coroutines-core` | 1.11.0 | `commonMain` |
+| `org.jetbrains.kotlinx:kotlinx-datetime` (formatowanie dat na obu platformach) | 0.7.1 | `commonMain` |
+| `kotlinx-coroutines-test`, `io.ktor:ktor-client-mock` | 1.11.0 / 3.6.2 | `commonTest` |
+
+W `androidApp/src/main/AndroidManifest.xml` dodano uprawnienie `android.permission.INTERNET`. Na iOS nie są potrzebne zmiany (oba API używają HTTPS, więc App Transport Security ich nie blokuje).
+
+Klient HTTP jest tworzony w **jednym miejscu** – `network/HttpClientFactory.kt` (`konfigurujKlienta()`, `utworzKlientaHttp()`), a w aplikacji istnieje jedna jego instancja (`network/ZaleznosciSieci.kt`). Konfiguracja:
+
+- `expectSuccess = true` – odpowiedzi 4xx/5xx zamieniają się w wyjątki (`ClientRequestException`, `ServerResponseException`), obsługiwane w jednym miejscu (`opiszBlad`),
+- `ContentNegotiation` z `Json { ignoreUnknownKeys = true; explicitNulls = false; isLenient = true; coerceInputValues = true; encodeDefaults = true }` – nowe pola dodane przez dostawcę API nie psują aplikacji, brakujące pola dostają wartości domyślne,
+- `UserAgent` (identyfikacja aplikacji – zalecane przez USGS) i `defaultRequest` z nagłówkiem `Accept: application/json`,
+- `HttpTimeout`:
+
+| Limit | Wartość | Uzasadnienie |
+|---|---|---|
+| `connectTimeoutMillis` | 10 s | Nawiązanie połączenia TCP + TLS trwa zwykle poniżej 1 s; 10 s wystarcza także w słabej sieci komórkowej, a przy braku trasy do serwera użytkownik szybko dostaje komunikat. |
+| `socketTimeoutMillis` | 15 s | Maksymalna przerwa między pakietami – chroni przed „zawieszonym” połączeniem. |
+| `requestTimeoutMillis` | 15 s | Całe żądanie; odpowiedzi są małe (do 20 elementów), więc dłuższe czekanie oznacza problem, a w aplikacji bezpieczeństwa lepiej szybko pokazać błąd z przyciskiem „Spróbuj ponownie” niż nieskończone ładowanie. |
+
+### 5.4 DTO i mapowanie na model aplikacji
+
+- **DTO** (`network/dto/`): `NtfyWiadomoscDto`, `NtfyPublikacjaDto` (`NtfyDto.kt`) oraz `UsgsOdpowiedzDto`, `UsgsZdarzenieDto`, `UsgsWlasciwosciDto`, `UsgsGeometriaDto` (`UsgsDto.kt`). Odwzorowują tylko potrzebne pola; pola opcjonalne są `nullable` albo mają wartości domyślne.
+- **Model aplikacji** (`model/`): `Alert(id, tytul, tresc, czas, priorytet: PriorytetAlertu, tagi)`, `NowyAlert` (dane do wysłania), `TrzesienieZiemi(id, miejsce, magnituda, czas, glebokoscKm, poziomAlarmu, ostrzezenieTsunami, adres)`; enum `PriorytetAlertu` (1–5: minimalny, niski, normalny, wysoki, pilny).
+- **Mapery** (`network/Mapery.kt`): `NtfyWiadomoscDto.naModel()`, `NowyAlert.naDto(temat)`, `UsgsZdarzenieDto.naModel()`:
+  - czas: ntfy podaje sekundy, USGS milisekundy – oba formatowane funkcją `formatujDate()` (`model/FormatDaty.kt`, kotlinx-datetime) do postaci `dd.MM.yyyy HH:mm` w strefie czasowej urządzenia,
+  - brak tytułu → „Alert bez tytułu”, brak priorytetu → „normalny”, brak magnitudy → „M ?”, brak miejsca → „Nieznana lokalizacja”,
+  - magnituda jako tekst „M 5.3” (zaokrąglenie do 0,1), głębokość z `geometry.coordinates[2]`, poziom alarmu PAGER po polsku (zielony / żółty / pomarańczowy / czerwony / brak oceny).
+- UI nie zna DTO – dzięki temu zmiana formatu API wymaga zmiany tylko DTO i maperów.
+
+### 5.5 Interfejsy API i implementacje
+
+Interfejsy `AlertyApi` i `TrzesieniaApi` (`network/AlertyApi.kt`, `network/TrzesieniaApi.kt`) są jedyną zależnością ViewModeli. Implementacje `KtorAlertyApi` i `KtorTrzesieniaApi` przyjmują `HttpClient` w konstruktorze, więc w testach podaje się klienta z `MockEngine`, a w testach ViewModeli – fałszywe implementacje interfejsów.
+
+| Funkcja interfejsu | Metoda i endpoint | Wynik |
+|---|---|---|
+| `AlertyApi.pobierzAlerty()` | `GET https://ntfy.sh/ewakuacja-pollub-alerty/json?poll=1&since=12h` | `List<Alert>` – tylko zdarzenia `event == "message"`, od najnowszego (NDJSON czytany linia po linii) |
+| `AlertyApi.wyslijAlert(alert: NowyAlert)` | `POST https://ntfy.sh/` z treścią JSON `{"topic","title","message","priority","tags"}` | `Alert` zapisany przez serwer |
+| `TrzesieniaApi.pobierzTrzesienia()` | `GET https://earthquake.usgs.gov/fdsnws/event/1/query?format=geojson&minmagnitude=4.5&orderby=time&limit=20` | `List<TrzesienieZiemi>` |
+
+### 5.6 ViewModele i stan ekranu
+
+- `viewmodel/StanEkranu.kt` – `sealed interface StanEkranu<T>`: `Ladowanie`, `Dane(elementy, odswiezanie)`, `Blad(komunikat)`, `Pusto`.
+- `viewmodel/ViewModelListy.kt` – wspólna klasa bazowa: `stan: StateFlow<StanEkranu<T>>`, `odswiez()` / `ponow()`. Poprzednie żądanie jest anulowane przy nowym odświeżeniu; `CancellationException` jest przekazywany dalej (`throw e`), a pozostałe wyjątki zamieniane na `StanEkranu.Blad(opiszBlad(e))`. Przy odświeżaniu lista zostaje widoczna (`odswiezanie = true`, wskaźnik w nagłówku sekcji).
+- `TrzesieniaViewModel(api: TrzesieniaApi)` – ekran Start.
+- `AlertyViewModel(api: AlertyApi)` – zakładka Alerty i wysyłka z Profilu: dodatkowo `wysylanie: StateFlow<Boolean>` oraz `komunikat: StateFlow<KomunikatWysylki?>` (`Sukces` / `Blad`), czyszczony metodą `wyczyscKomunikat()` po edycji pól formularza. Flaga `wysylanie` jest ustawiana od razu po kliknięciu, więc podwójne kliknięcie nie wysyła dwóch alertów.
+- Oba ViewModele tworzy `App()` przez `viewModel { ... }` (lifecycle-viewmodel-compose), a stan zbiera `collectAsStateWithLifecycle()`. Ekrany są bezstanowe – dostają stan i callbacki jako parametry (jak w poprzednich etapach).
+
+### 5.7 Ekrany z czterema stanami
+
+| Ekran | Zawartość z API | Stany |
+|---|---|---|
+| **Start** (`EkranStartowy`) | karta systemu + sekcja „Ostatnie trzęsienia ziemi (USGS)” – karty z magnitudą (kolor wg siły), miejscem, datą, głębokością, poziomem alarmu i oznaczeniem tsunami | ładowanie (`CircularProgressIndicator` + „Pobieranie danych…”), dane, błąd (karta w kolorze `errorContainer` z komunikatem i przyciskiem **„Spróbuj ponownie”**), brak danych (tekst + przycisk **„Odśwież”**) |
+| **Alerty** (`EkranPowiadomienia`) | dotychczasowe przełączniki ustawień (zachowane), karta trybu deweloperskiego, sekcja „Alerty ewakuacyjne (ntfy.sh)” – tytuł, treść, data i plakietka priorytetu | jw. |
+
+W nagłówku każdej sekcji jest przycisk odświeżania (ikona), zastępowany wskaźnikiem postępu w trakcie pobierania. Wspólny bezstanowy komponent: `SekcjaDanychZSieci` (`ui/EkranySieci.kt`). Podglądy `@Preview` każdego stanu obu ekranów: `ui/PodgladyEkranow.kt` (`PodgladStartLadowanie/Dane/Blad/Pusto`, `PodgladAlertyLadowanie/Dane/Blad/Pusto`).
+
+![Stan ładowania](docs/etap4-ladowanie.png)
+
+*Rys. 3. Stan ładowania listy (zrzut z emulatora).*
+
+![Stan błędu](docs/etap4-blad.png)
+
+*Rys. 4. Stan błędu z komunikatem i przyciskiem „Spróbuj ponownie” (zrzut z emulatora).*
+
+### 5.8 Obsługa błędów
+
+Funkcja `opiszBlad(Throwable): String` (`network/OpisBledu.kt`) zamienia wyjątek na komunikat po polsku:
+
+| Wyjątek | Komunikat |
+|---|---|
+| `HttpRequestTimeoutException`, `ConnectTimeoutException`, `SocketTimeoutException` | „Przekroczono czas oczekiwania na odpowiedź serwera…” |
+| `ClientRequestException` 404 | „Nie znaleziono zasobu (błąd 404)…” |
+| `ClientRequestException` 429 | „Zbyt wiele zapytań (błąd 429). Odczekaj chwilę…” |
+| `ClientRequestException` inne 4xx (401/403 osobno) | „Błędne zapytanie do serwera (błąd 4xx).” / „Brak dostępu do usługi…” |
+| `ServerResponseException` (5xx) | „Serwer jest chwilowo niedostępny (błąd 5xx)…” |
+| `SerializationException`, `ContentConvertException`, `NoTransformationFoundException` (np. odpowiedź 200 z HTML zamiast JSON) | „Otrzymano dane w nieoczekiwanym formacie…” |
+| `kotlinx.io.IOException` (np. `UnknownHostException`, brak sieci) i błędy połączenia platformy | „Brak połączenia z internetem lub serwer jest nieosiągalny…” |
+| inne | „Wystąpił nieoczekiwany błąd: …” |
+
+**Tryb deweloperski – symulacja błędów.** W zakładce **Alerty** pod przełącznikami jest karta „Tryb deweloperski: symuluj błąd sieci” (widoczna, gdy stała `TRYB_DEWELOPERSKI = true` w `network/SymulacjaBledow.kt`). Wybór opcji od razu odświeża obie listy i dotyczy też wysyłki z Profilu:
+
+| Opcja | Co robi |
+|---|---|
+| Brak (normalne działanie) | prawdziwe adresy API |
+| Błędny endpoint (404) | `https://ntfy.sh/v1/nieistniejacy/endpoint` (404 dla GET i POST) i `https://earthquake.usgs.gov/nieistniejacy-endpoint` (404). Uwaga: USGS pod `/fdsnws/event/1/<cokolwiek>` zwraca 200 ze stroną HTML, a ntfy dla POST na `/v1/nieistniejacy-endpoint` – 400 („invalid topic”), dlatego wybrano te ścieżki (sprawdzone na emulatorze) |
+| Nieistniejący host | `https://nieistniejacy-serwer-ewakuacji.invalid` (domena zarezerwowana, nie rozwiązuje się w DNS) |
+| Przekroczenie czasu | prawdziwy adres, ale limit czasu żądania 1 ms → `HttpRequestTimeoutException` |
+| Wolna sieć (opóźnienie 5 s) | 5 s opóźnienia przed żądaniem, bez błędu – do obejrzenia stanu ładowania i testu obrotu w trakcie pobierania |
+
+Tryb samolotowy testuje się bez symulacji (włączenie w systemie, potem „Spróbuj ponownie” / odświeżenie).
+
+| Scenariusz | Oczekiwane zachowanie | Zaobserwowane |
+|---|---|---|
+| Normalne działanie (Brak) | Start: lista trzęsień; Alerty: lista alertów lub stan pusty | Start: 20 kart trzęsień z USGS (magnituda, miejsce, data, głębokość, alarm, oznaczenie TSUNAMI). Alerty: przy pustym temacie stan pusty „Brak alertów z ostatnich 12 godzin…” z przyciskiem „Odśwież” ([zrzut](docs/etap4-pusto.png)); po wysyłce – karta alertu |
+| Wolna sieć (opóźnienie 5 s) | stan ładowania, potem dane | przez ok. 5 s wskaźnik postępu „Pobieranie danych…” (ikona odświeżania w nagłówku zastąpiona kółkiem postępu), potem lista ([Rys. 3](docs/etap4-ladowanie.png)); przy odświeżaniu istniejącej listy lista zostaje widoczna, a kręci się tylko wskaźnik w nagłówku |
+| Tryb samolotowy (brak sieci) | stan błędu: „Brak połączenia z internetem lub serwer jest nieosiągalny…”, przycisk „Spróbuj ponownie”; po wyłączeniu trybu i ponowieniu – lista | zgodnie z oczekiwaniem (`UnknownHostException` dla `ntfy.sh` w logu) – [zrzut](docs/etap4-tryb-samolotowy.png). Po wyłączeniu trybu samolotowego i „Spróbuj ponownie” lista wraca. Uwaga: nieudane odświeżenie listy, która była już wyświetlona (Start), zastępuje ją kartą błędu – dane nie są cache'owane |
+| Błędny endpoint (404) | stan błędu: „Nie znaleziono zasobu (błąd 404)…” | „Nie znaleziono zasobu (błąd 404). Adres usługi mógł się zmienić.” na obu ekranach ([Rys. 4](docs/etap4-blad.png)). „Spróbuj ponownie” wysyła nowe zapytanie (nowy wpis `SIEC [...]` w Logcat) i – przy włączonej symulacji – pokazuje ten sam błąd. W pierwszej wersji ekran Start pokazywał tu surowy komunikat `NoTransformationFoundException` (USGS zwracał 200 z HTML) – poprawione |
+| Nieistniejący host | stan błędu: „Brak połączenia z internetem lub serwer jest nieosiągalny…” (błąd DNS to `IOException`) | zgodnie z oczekiwaniem (`UnknownHostException: Unable to resolve host "nieistniejacy-serwer-ewakuacji.invalid"`) – [zrzut](docs/etap4-blad-host.png) |
+| Przekroczenie czasu (timeout) | stan błędu: „Przekroczono czas oczekiwania na odpowiedź serwera…” | zgodnie z oczekiwaniem (`HttpRequestTimeoutException … request_timeout=1 ms`) – [zrzut](docs/etap4-blad-timeout.png) |
+| Wysyłka z Profilu przy symulacji 404 | komunikat niepowodzenia pod przyciskiem | „Nie wysłano zgłoszenia. Nie znaleziono zasobu (błąd 404). Adres usługi mógł się zmienić.” – [zrzut](docs/etap4-wysylanie-blad.png); alert nie został opublikowany |
+| Obrót ekranu w stanie błędu | błąd zostaje, bez nowego zapytania | karta błędu 404 widoczna w poziomie i po powrocie do pionu, brak nowych wpisów `SIEC` w Logcat – [zrzut](docs/etap4-obrot-blad.png) |
+
+### 5.9 Zapis danych przez API
+
+Formularz w zakładce **Profil** (`EkranProfil`) po walidacji (imię i e-mail wymagane – jak w Etapie 1) wysyła zgłoszenie jako alert (`POST https://ntfy.sh/`):
+
+- tytuł = typ zgłoszenia (np. „Zagrożenie pożarowe”),
+- treść = imię i nazwisko, liczba osób w grupie, informacja „PILNE wezwanie pomocy” / „Zgłoszenie zwykłe (niepilne)” (funkcja `alertZeZgloszenia()` w `model/Alert.kt`); **adres e-mail nie jest wysyłany**, bo temat ntfy jest publiczny,
+- priorytet 5 (pilny), gdy włączono „Pilne wezwanie pomocy”, w przeciwnym razie 3 (normalny); tagi `rotating_light`/`warning` + `zgloszenie`.
+
+W trakcie wysyłania przycisk jest zablokowany i pokazuje `CircularProgressIndicator` z napisem „Wysyłanie…”. Po sukcesie pod przyciskiem pojawia się komunikat „Zgłoszenie wysłane jako alert „…”” (a flaga `formSubmitted` w `rememberSaveable` zostaje ustawiona jak dotąd), a lista w zakładce Alerty jest automatycznie odświeżana i zawiera nowy alert. Przy błędzie wyświetlany jest komunikat „Nie wysłano zgłoszenia. …” z opisem z `opiszBlad`; znika po poprawieniu pól.
+
+**Sprawdzone na emulatorze** (dane testowe: „Test Testowy”, `test@example.com`, symulacja „Wolna sieć”): przez ok. 5 s przycisk był nieaktywny (`enabled=false` w `uiautomator dump`) z napisem „Wysyłanie…”; drugie dotknięcie w trakcie nie wysłało drugiego alertu (w temacie ntfy pojawił się dokładnie jeden). Potem komunikat „Zgłoszenie wysłane jako alert „Zagrożenie pożarowe”.”, a w zakładce Alerty karta z treścią „Zgłaszający: Test Testowy / Liczba osób w grupie: 1 / Zgłoszenie zwykłe (niepilne)” i priorytetem „normalny”; e-mail nie trafił do treści alertu.
+
+![Wysyłanie](docs/etap4-wysylanie.png)
+
+*Rys. 5. Przycisk zablokowany w trakcie wysyłania.*
+
+![Komunikat sukcesu](docs/etap4-zapis-komunikat.png)
+
+*Rys. 6. Komunikat po udanej wysyłce.*
+
+![Nowy alert na liście](docs/etap4-zapis-sukces.png)
+
+*Rys. 7. Wysłane zgłoszenie widoczne w zakładce Alerty.*
+
+### 5.10 Zachowanie po obrocie ekranu i po zabiciu procesu
+
+- **Obrót ekranu (Android):** aktywność jest odtwarzana, ale `ViewModelStore` jest zachowywany przy zmianie konfiguracji, więc `viewModel { ... }` zwraca te same instancje `AlertyViewModel` i `TrzesieniaViewModel`. Ich `init` (pobranie danych) nie wykonuje się ponownie – **brak nowego zapytania**, lista pojawia się od razu z `StateFlow`. Żądanie trwające w chwili obrotu (np. w trybie „Wolna sieć”) nie jest przerywane, bo działa w `viewModelScope`, a nie w kompozycji. Stan formularza i ustawień nadal zachowuje `rememberSaveable`.
+- **Zabicie procesu** (`adb shell am kill pl.uczelnia.projekt` po wyjściu przyciskiem Home lub „Don't keep activities”): ViewModele giną razem z procesem. Po powrocie powstają nowe instancje, które **ponownie pobierają dane** (najpierw widoczny jest stan ładowania). Pola formularza Profil, przełączniki, wybrana zakładka i flaga `formSubmitted` wracają z `rememberSaveable` (`Bundle`); nie wracają: lista danych z sieci (pobierana od nowa), komunikat wysyłki z ViewModelu ani wybrany tryb symulacji błędów (wraca do „Brak”). Wysyłka przerwana zabiciem procesu nie jest ponawiana automatycznie.
+- **Sprawdzone na emulatorze:** (1) obrót z wczytaną listą w trybie „Wolna sieć” – lista widoczna od razu w poziomie i w pionie, bez wskaźnika ładowania (nowe zapytanie trwałoby ≥ 5 s); (2) obrót w trakcie odświeżania (Wolna sieć) – pobieranie zakończyło się ok. 5–7 s po kliknięciu, czyli nie zostało uruchomione od nowa; (3) obrót w stanie błędu 404 – błąd zostaje, brak nowych wpisów `SIEC` w Logcat; (4) obrót na Profilu – pola i komunikat sukcesu zostają; (5) Home + `am kill` + powrót z listy ostatnich (`onCreate, stan zapisany: true`, nowy PID) – wraca zakładka Profil z polami „Test Testowy” / `test@example.com`; zamiast szczegółowego komunikatu „Zgłoszenie wysłane jako alert „…”” widać ogólny „Zgłoszenie wysłane pomyślnie!” (z zachowanej flagi `formSubmitted`, bo komunikat z ViewModelu zginął); tryb symulacji wrócił do „Brak”, a listy (alerty, trzęsienia) zostały pobrane od nowa.
+- **iOS:** obrót nie odtwarza kontrolera widoku, więc ViewModele i dane po prostu pozostają w pamięci.
+
+### 5.11 Bezpieczeństwo i klucze API
+
+- Wybrane API **nie wymagają klucza**. Sprawdzono historię repozytorium (`git log -p | grep -iE "api[_-]?key|token|password|secret"`) i bieżące źródła – brak sekretów. `local.properties` jest w `.gitignore`.
+- **Gdyby API wymagało klucza:** klucz zapisuje się lokalnie w `local.properties` (nie trafia do repozytorium), np. `USGS_API_KEY=...`; skrypt Gradle odczytuje go (`Properties().load(rootProject.file("local.properties").inputStream())`) i generuje stałą – na Androidzie `buildConfigField("String", "API_KEY", "\"$klucz\"")` (`BuildConfig.API_KEY`), w KMP np. wtyczką BuildKonfig albo zadaniem generującym plik `.kt` do `build/generated`. Klucz dodaje się w jednym miejscu – w `defaultRequest { header("X-Api-Key", ...) }` w `HttpClientFactory.kt`. W CI klucz pochodzi ze zmiennej środowiskowej / sekretu repozytorium.
+- **Ryzyko klucza w aplikacji mobilnej:** plik APK/IPA trafia do użytkownika, więc każdy klucz wbudowany w aplikację można odczytać – dekompilacja (jadx, apktool), `strings` na pliku binarnym, podgląd ruchu przez proxy MITM z własnym certyfikatem na urządzeniu z rootem/jailbreakiem. Obfuskacja (R8) tylko utrudnia ten proces. Bezpieczniej jest trzymać klucz na **własnym serwerze pośredniczącym (proxy / backend)**, który dodaje klucz do zapytań, a aplikację uwierzytelniać tokenami użytkownika o krótkiej ważności; dodatkowo ograniczyć klucz u dostawcy (limity, zakres uprawnień, ograniczenie do pakietu/podpisu aplikacji) i móc go szybko unieważnić.
+- Temat ntfy jest publiczny – w wersji produkcyjnej należałoby użyć własnej instancji ntfy z kontrolą dostępu (konto + token), dlatego aplikacja nie wysyła adresu e-mail.
+
+### Testy jednostkowe (Etap 4)
+
+Testy w `shared/src/commonTest` (uruchamiane na Androidzie-JVM i na symulatorze iOS):
+
+| Plik | Co sprawdza |
+|---|---|
+| `model/MaperyTest.kt` | mapowanie DTO → model (pełne i z brakującymi polami), format daty, priorytety, poziomy alarmu, budowa alertu ze zgłoszenia |
+| `network/OpisBleduTest.kt` | `opiszBlad` dla: brak połączenia, timeout, 404, 429, inne 4xx, 5xx, zły format, inny błąd |
+| `network/KtorApiTest.kt` | `KtorAlertyApi` / `KtorTrzesieniaApi` z `MockEngine`: GET ntfy (NDJSON), GET USGS, POST (treść JSON), 404, 500, zły JSON, odpowiedź HTML zamiast JSON, symulacja 404 i wolnej sieci |
+| `viewmodel/ViewModeleTest.kt` | ViewModele z fałszywym API (`Dispatchers.setMain` + `StandardTestDispatcher`): sukces, pusto, błąd i ponowienie, odświeżanie z widocznymi danymi, wysyłka (sukces, błąd, blokada podwójnego kliknięcia) |
+
+Wynik: `./gradlew :shared:allTests` – 39 testów na Androidzie (host) i 39 na iOS (symulator), wszystkie zaliczone.
+
+---
+
 ### Uruchamianie aplikacji
 
 - Android app: `./gradlew :androidApp:assembleDebug`
@@ -127,3 +343,4 @@ W ramach drugiego etapu projektu (zgodnie z wymaganiami Laboratorium 3) zaimplem
 
 - Android tests: `./gradlew :shared:testAndroidHostTest`
 - iOS tests: `./gradlew :shared:iosSimulatorArm64Test`
+- Wszystkie testy (Android + iOS): `./gradlew :shared:allTests`

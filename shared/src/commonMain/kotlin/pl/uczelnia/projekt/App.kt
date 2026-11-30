@@ -14,7 +14,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import pl.uczelnia.projekt.model.Alert
+import pl.uczelnia.projekt.model.TrzesienieZiemi
+import pl.uczelnia.projekt.model.alertZeZgloszenia
+import pl.uczelnia.projekt.network.TrybSymulacji
+import pl.uczelnia.projekt.network.ZaleznosciSieci
 import pl.uczelnia.projekt.ui.theme.ProjektTheme
+import pl.uczelnia.projekt.viewmodel.AlertyViewModel
+import pl.uczelnia.projekt.viewmodel.KomunikatWysylki
+import pl.uczelnia.projekt.viewmodel.StanEkranu
+import pl.uczelnia.projekt.viewmodel.TrzesieniaViewModel
 
 @Composable
 fun App() {
@@ -56,6 +67,38 @@ fun App() {
         var settingNotifications by rememberSaveable { mutableStateOf(true) }
         var settingOfflineMode by rememberSaveable { mutableStateOf(true) }
 
+        // Etap 4: ViewModele z danymi z API. Przeżywają obrót ekranu (ViewModelStore aktywności),
+        // więc po obrocie nie ma ponownego pobierania; giną razem z procesem.
+        val alertyVm: AlertyViewModel = viewModel { AlertyViewModel(ZaleznosciSieci.alertyApi) }
+        val trzesieniaVm: TrzesieniaViewModel = viewModel { TrzesieniaViewModel(ZaleznosciSieci.trzesieniaApi) }
+        val stanAlertow by alertyVm.stan.collectAsStateWithLifecycle()
+        val stanTrzesien by trzesieniaVm.stan.collectAsStateWithLifecycle()
+        val wysylanie by alertyVm.wysylanie.collectAsStateWithLifecycle()
+        val komunikatWysylki by alertyVm.komunikat.collectAsStateWithLifecycle()
+        val trybSymulacji by ZaleznosciSieci.symulacja.tryb.collectAsStateWithLifecycle()
+
+        // Sukces wysyłki zapisujemy w stanie formularza (rememberSaveable), jak w Etapie 2
+        LaunchedEffect(komunikatWysylki) {
+            if (komunikatWysylki is KomunikatWysylki.Sukces) formSubmitted = true
+        }
+
+        // Walidacja formularza, a po niej wysyłka zgłoszenia jako alert (zadanie 5.9)
+        val onSubmitForm: () -> Unit = {
+            if (formName.isBlank() || formEmail.isBlank()) {
+                formError = true
+                formSubmitted = false
+            } else {
+                formError = false
+                formSubmitted = false
+                alertyVm.wyslij(alertZeZgloszenia(formType, formName, formCount, formIsUrgent))
+            }
+        }
+        val onZmienTrybSymulacji: (TrybSymulacji) -> Unit = {
+            ZaleznosciSieci.symulacja.ustaw(it)
+            alertyVm.odswiez()
+            trzesieniaVm.odswiez()
+        }
+
         BoxWithConstraints(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))) {
             val isWideScreen = maxWidth >= 600.dp
 
@@ -86,9 +129,9 @@ fun App() {
                             filterCategory = filterCategory,
                             onFilterChanged = { filterCategory = it },
                             formName = formName,
-                            onFormNameChanged = { formName = it; formError = false },
+                            onFormNameChanged = { formName = it; formError = false; alertyVm.wyczyscKomunikat() },
                             formEmail = formEmail,
-                            onFormEmailChanged = { formEmail = it; formError = false },
+                            onFormEmailChanged = { formEmail = it; formError = false; alertyVm.wyczyscKomunikat() },
                             formCount = formCount,
                             onFormCountChanged = { formCount = it },
                             formType = formType,
@@ -97,21 +140,21 @@ fun App() {
                             onFormUrgentChanged = { formIsUrgent = it },
                             formSubmitted = formSubmitted,
                             formError = formError,
-                            onSubmitForm = {
-                                if (formName.isBlank() || formEmail.isBlank()) {
-                                    formError = true
-                                    formSubmitted = false
-                                } else {
-                                    formError = false
-                                    formSubmitted = true
-                                }
-                            },
+                            onSubmitForm = onSubmitForm,
                             settingNotifications = settingNotifications,
                             onSettingNotificationsChanged = { settingNotifications = it },
                             settingDarkMode = settingDarkMode,
                             onSettingDarkModeChanged = { settingDarkMode = it },
                             settingOfflineMode = settingOfflineMode,
-                            onSettingOfflineModeChanged = { settingOfflineMode = it }
+                            onSettingOfflineModeChanged = { settingOfflineMode = it },
+                            stanAlertow = stanAlertow,
+                            onOdswiezAlerty = alertyVm::odswiez,
+                            stanTrzesien = stanTrzesien,
+                            onOdswiezTrzesienia = trzesieniaVm::odswiez,
+                            trybSymulacji = trybSymulacji,
+                            onZmienTrybSymulacji = onZmienTrybSymulacji,
+                            wysylanie = wysylanie,
+                            komunikatWysylki = komunikatWysylki
                         )
                     }
                 }
@@ -143,9 +186,9 @@ fun App() {
                             filterCategory = filterCategory,
                             onFilterChanged = { filterCategory = it },
                             formName = formName,
-                            onFormNameChanged = { formName = it; formError = false },
+                            onFormNameChanged = { formName = it; formError = false; alertyVm.wyczyscKomunikat() },
                             formEmail = formEmail,
-                            onFormEmailChanged = { formEmail = it; formError = false },
+                            onFormEmailChanged = { formEmail = it; formError = false; alertyVm.wyczyscKomunikat() },
                             formCount = formCount,
                             onFormCountChanged = { formCount = it },
                             formType = formType,
@@ -154,21 +197,21 @@ fun App() {
                             onFormUrgentChanged = { formIsUrgent = it },
                             formSubmitted = formSubmitted,
                             formError = formError,
-                            onSubmitForm = {
-                                if (formName.isBlank() || formEmail.isBlank()) {
-                                    formError = true
-                                    formSubmitted = false
-                                } else {
-                                    formError = false
-                                    formSubmitted = true
-                                }
-                            },
+                            onSubmitForm = onSubmitForm,
                             settingNotifications = settingNotifications,
                             onSettingNotificationsChanged = { settingNotifications = it },
                             settingDarkMode = settingDarkMode,
                             onSettingDarkModeChanged = { settingDarkMode = it },
                             settingOfflineMode = settingOfflineMode,
-                            onSettingOfflineModeChanged = { settingOfflineMode = it }
+                            onSettingOfflineModeChanged = { settingOfflineMode = it },
+                            stanAlertow = stanAlertow,
+                            onOdswiezAlerty = alertyVm::odswiez,
+                            stanTrzesien = stanTrzesien,
+                            onOdswiezTrzesienia = trzesieniaVm::odswiez,
+                            trybSymulacji = trybSymulacji,
+                            onZmienTrybSymulacji = onZmienTrybSymulacji,
+                            wysylanie = wysylanie,
+                            komunikatWysylki = komunikatWysylki
                         )
                     }
                 }
@@ -202,7 +245,15 @@ fun ScreenContentRouter(
     settingDarkMode: Boolean,
     onSettingDarkModeChanged: (Boolean) -> Unit,
     settingOfflineMode: Boolean,
-    onSettingOfflineModeChanged: (Boolean) -> Unit
+    onSettingOfflineModeChanged: (Boolean) -> Unit,
+    stanAlertow: StanEkranu<Alert>,
+    onOdswiezAlerty: () -> Unit,
+    stanTrzesien: StanEkranu<TrzesienieZiemi>,
+    onOdswiezTrzesienia: () -> Unit,
+    trybSymulacji: TrybSymulacji,
+    onZmienTrybSymulacji: (TrybSymulacji) -> Unit,
+    wysylanie: Boolean,
+    komunikatWysylki: KomunikatWysylki?
 ) {
     val scrollState = rememberScrollState()
     val focusManager = LocalFocusManager.current
@@ -225,11 +276,11 @@ fun ScreenContentRouter(
         Text(text = "Ekran: ${screen.title}", style = MaterialTheme.typography.headlineMedium)
 
         when (screen) {
-            is Screen.Home -> EkranStartowy()
+            is Screen.Home -> EkranStartowy(stanTrzesien, onOdswiezTrzesienia)
             is Screen.Search -> EkranSzukaj(searchQuery, onSearchQueryChanged, filterCategory, onFilterChanged)
-            is Screen.Notifications -> EkranPowiadomienia(settingNotifications, onSettingNotificationsChanged, settingDarkMode, onSettingDarkModeChanged, settingOfflineMode, onSettingOfflineModeChanged)
+            is Screen.Notifications -> EkranPowiadomienia(settingNotifications, onSettingNotificationsChanged, settingDarkMode, onSettingDarkModeChanged, settingOfflineMode, onSettingOfflineModeChanged, stanAlertow, onOdswiezAlerty, trybSymulacji, onZmienTrybSymulacji)
             is Screen.Favorites -> EkranUlubione()
-            is Screen.Profile -> EkranProfil(formName, onFormNameChanged, formEmail, onFormEmailChanged, formCount, onFormCountChanged, formType, onFormTypeChanged, formIsUrgent, onFormUrgentChanged, formSubmitted, formError, onSubmitForm)
+            is Screen.Profile -> EkranProfil(formName, onFormNameChanged, formEmail, onFormEmailChanged, formCount, onFormCountChanged, formType, onFormTypeChanged, formIsUrgent, onFormUrgentChanged, formSubmitted, formError, onSubmitForm, wysylanie, komunikatWysylki)
         }
     }
 }
