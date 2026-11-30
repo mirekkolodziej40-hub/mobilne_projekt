@@ -64,7 +64,9 @@ W ramach drugiego etapu projektu (zgodnie z wymaganiami Laboratorium 3) zaimplem
    | (b) Symulowane połączenie / powiadomienie (Extended controls → Phone) | Połączenie na pełnym ekranie: `onPause` → `onStop`; po zakończeniu `onRestart` → `onStart` → `onResume`. Zwykłe powiadomienie typu heads-up: bez wpisów | Pełnoekranowy ekran połączenia zasłania aplikację i zatrzymuje ją; powiadomienie, które jej nie zasłania, nie zmienia stanu cyklu życia. |
    | (c) Włączenie/wyłączenie trybu ciemnego w systemie | `onPause` → `onStop` → `onDestroy` (isChangingConfigurations=true) → `onCreate` (stan zapisany: true) → `onStart` → `onResume` | Zmiana motywu systemu to zmiana konfiguracji (`uiMode`) – aktywność jest odtwarzana jak przy obrocie. |
 
-   Zrzut okna Logcat z jednego testu należy umieścić w katalogu `docs/` (np. `docs/logcat-obrot.png`).
+   ![Logcat – obrót ekranu](docs/logcat-obrot.png)
+
+   *Rys. Logcat (filtr `tag:CYKL`) dla testu obrotu ekranu na emulatorze Medium_Phone_API_37.0: po `onDestroy` z `isChangingConfigurations=true` aktywność jest tworzona ponownie z zapisanym stanem (`stan zapisany: true`). Obraz wygenerowano z wyjścia `adb logcat -s CYKL`.*
 
 4. **`ObserwatorCyklu`** (przykład 3.2, plik `Komponenty.kt`): funkcja `@Composable ObserwatorCyklu(nazwa)` loguje (`println("CYKL [nazwa]: ...")`) dodanie i usunięcie kompozycji (`DisposableEffect`) oraz zdarzenia `ON_START`, `ON_RESUME`, `ON_PAUSE`, `ON_STOP` (`LifecycleEventEffect`). Użyto jej z różnymi nazwami w ekranach: `Ekran_Start`, `Ekran_Szukaj`, `Ekran_Powiadomienia`, `Ekran_Ulubione`, `Ekran_Profil` oraz w korzeniu aplikacji (`AppRoot`).
 
