@@ -15,7 +15,7 @@ class MainActivity : ComponentActivity() {
         Log.d("CYKL", "MainActivity: onCreate, stan zapisany: " + (savedInstanceState != null))
 
         setContent {
-            App()
+            App(zaleznosciAndroid(applicationContext))
         }
     }
 

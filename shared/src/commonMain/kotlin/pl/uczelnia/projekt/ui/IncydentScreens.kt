@@ -1,6 +1,5 @@
 package pl.uczelnia.projekt.ui
 
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.layout.*
@@ -182,7 +181,6 @@ fun IncydentForm(
     Column(
         modifier.fillMaxSize()
             .imePadding()
-            .pointerInput(Unit) { detectTapGestures(onTap = { focusManager.clearFocus() }) }
     ) {
         TopAppBar(
             title = { Text(if (incydent == null) "Nowy element" else "Edycja elementu") },

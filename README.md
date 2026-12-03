@@ -336,6 +336,22 @@ Wynik: `./gradlew :shared:allTests` – 39 testów na Androidzie (host) i 39 na 
 
 ---
 
+## Etap 5 - dane trwałe
+
+W ramach piątego etapu projektu (zgodnie z wymaganiami Laboratorium 6) zaimplementowano trwałe przechowywanie danych oraz ustawień użytkownika:
+1. **Relacyjna baza danych Room (SQLite)**:
+   - Zdefiniowano encje `BudynekEntity` oraz `IncydentEntity` powiązane relacją jeden do wielu (klucz obcy `budynekId`).
+   - Przygotowano interfejsy DAO (`BudynekDao`, `IncydentDao`) udostępniające strumienie `Flow` dla interfejsu użytkownika oraz zapytania sortujące i filtrujące po stronie bazy danych (Zadania 6.2, 6.4, 6.5).
+   - Skonfigurowano repozytorium `DbIncydentRepository` działające w architekturze *offline-first* (Zadanie 6.6, 6.8).
+2. **Ustawienia w DataStore**:
+   - Zaimplementowano klasę `UstawieniaDataStore` zachowującą preferencje użytkownika (tryb ciemny oraz powiadomienia) trwale w pliku wariantu Preferences (Zadanie 6.9).
+3. **Migracja schematu**:
+   - Zwiększono wersję bazy z 1 na 2, dodając pole `rozwiazany: Boolean` do encji incydentu oraz generując pliki schematów w katalogu `shared/schemas/` (Zadanie 6.10).
+4. **Prywatność i usuwanie danych**:
+   - Umożliwiono czyszczenie danych użytkownika z poziomu repozytorium/bazy danych oraz DataStore (Zadanie 6.11).
+
+---
+
 ### Uruchamianie aplikacji
 
 - Android app: `./gradlew :androidApp:assembleDebug`

@@ -6,6 +6,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import pl.uczelnia.projekt.data.db.AlertEntity
+import pl.uczelnia.projekt.data.db.AppDatabase
 import pl.uczelnia.projekt.model.Alert
 import pl.uczelnia.projekt.model.NowyAlert
 import pl.uczelnia.projekt.network.AlertyApi
@@ -20,11 +22,12 @@ sealed interface KomunikatWysylki {
 }
 
 /**
- * ViewModel alertów (ntfy.sh): lista w zakładce Alerty oraz wysyłka zgłoszenia z Profilu.
- * Jedna instancja na aktywność, dzielona przez oba ekrany.
+ * ViewModel alertów (ntfy.sh) z obsługą offline-first (Room DB):
+ * lista w zakładce Alerty oraz wysyłka zgłoszenia z Profilu.
  */
 class AlertyViewModel(
     private val api: AlertyApi,
+    private val db: AppDatabase? = null,
     pobierzOdRazu: Boolean = true
 ) : ViewModelListy<Alert>() {
 
@@ -34,19 +37,30 @@ class AlertyViewModel(
     private val _komunikat = MutableStateFlow<KomunikatWysylki?>(null)
     val komunikat: StateFlow<KomunikatWysylki?> = _komunikat.asStateFlow()
 
-    override suspend fun pobierz(): List<Alert> = api.pobierzAlerty()
+    override suspend fun pobierz(): List<Alert> {
+        return try {
+            val zSieci = api.pobierzAlerty()
+            db?.alertDao()?.insertAll(zSieci.map { AlertEntity.fromDomain(it) })
+            zSieci
+        } catch (e: Exception) {
+            val lokalne = db?.alertDao()?.getAll()
+            if (!lokalne.isNullOrEmpty()) {
+                lokalne.map { it.toDomain() }
+            } else {
+                throw e
+            }
+        }
+    }
 
     /** Wysyła alert (POST). Ponowne kliknięcie w trakcie wysyłania jest ignorowane. */
     fun wyslij(alert: NowyAlert) {
         if (_wysylanie.value) return
-        // Flaga ustawiana od razu (przed startem korutyny), żeby szybki podwójny klik nie wysłał dwóch alertów
         _wysylanie.value = true
         _komunikat.value = null
         viewModelScope.launch {
             try {
                 api.wyslijAlert(alert)
                 _komunikat.value = KomunikatWysylki.Sukces("Zgłoszenie wysłane jako alert „${alert.tytul}”.")
-                // Nowy alert pojawi się na liście w zakładce Alerty
                 odswiez()
             } catch (e: CancellationException) {
                 throw e
@@ -63,7 +77,6 @@ class AlertyViewModel(
         _komunikat.value = null
     }
 
-    // Na końcu klasy – wszystkie pola są już zainicjalizowane
     init {
         if (pobierzOdRazu) odswiez()
     }

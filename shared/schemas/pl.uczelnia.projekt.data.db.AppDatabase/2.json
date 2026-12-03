@@ -1,0 +1,151 @@
+{
+  "formatVersion": 1,
+  "database": {
+    "version": 2,
+    "identityHash": "11795892248d56b0856be0c8163ac95c",
+    "entities": [
+      {
+        "tableName": "alerty",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `tytul` TEXT NOT NULL, `tresc` TEXT NOT NULL, `czas` TEXT NOT NULL, `priorytetWartosc` INTEGER NOT NULL, `tagiStr` TEXT NOT NULL, PRIMARY KEY(`id`))",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "tytul",
+            "columnName": "tytul",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "tresc",
+            "columnName": "tresc",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "czas",
+            "columnName": "czas",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "priorytetWartosc",
+            "columnName": "priorytetWartosc",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "tagiStr",
+            "columnName": "tagiStr",
+            "affinity": "TEXT",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "id"
+          ]
+        }
+      },
+      {
+        "tableName": "incydenty",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `tytul` TEXT NOT NULL, `opis` TEXT NOT NULL, `priorytet` TEXT NOT NULL, `ulubiony` INTEGER NOT NULL, `budynekId` INTEGER, `rozwiazany` INTEGER NOT NULL, FOREIGN KEY(`budynekId`) REFERENCES `budynki`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL )",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "tytul",
+            "columnName": "tytul",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "opis",
+            "columnName": "opis",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "priorytet",
+            "columnName": "priorytet",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "ulubiony",
+            "columnName": "ulubiony",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "budynekId",
+            "columnName": "budynekId",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "rozwiazany",
+            "columnName": "rozwiazany",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": true,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "foreignKeys": [
+          {
+            "table": "budynki",
+            "onDelete": "SET NULL",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "budynekId"
+            ],
+            "referencedColumns": [
+              "id"
+            ]
+          }
+        ]
+      },
+      {
+        "tableName": "budynki",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `nazwa` TEXT NOT NULL)",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "nazwa",
+            "columnName": "nazwa",
+            "affinity": "TEXT",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": true,
+          "columnNames": [
+            "id"
+          ]
+        }
+      }
+    ],
+    "setupQueries": [
+      "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '11795892248d56b0856be0c8163ac95c')"
+    ]
+  }
+}

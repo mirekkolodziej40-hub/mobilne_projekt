@@ -24,27 +24,33 @@ import pl.uczelnia.projekt.ui.SekcjaDanychZSieci
 import pl.uczelnia.projekt.viewmodel.KomunikatWysylki
 import pl.uczelnia.projekt.viewmodel.StanEkranu
 
-/** Ekran Start – bezstanowy: stan listy trzęsień ziemi przychodzi z TrzesieniaViewModel (Etap 4). */
+/** Ekran Start – wyświetla powitanie oraz przykładowe i nadesłane alerty ewakuacyjne. */
 @Composable
 fun EkranStartowy(
-    stanTrzesien: StanEkranu<TrzesienieZiemi>,
-    onOdswiezTrzesienia: () -> Unit
+    stanAlertow: StanEkranu<Alert>,
+    onOdswiezAlerty: () -> Unit
 ) {
     ObserwatorCyklu("Ekran_Start")
+
+    val przykladoweAlerty = remember {
+        listOf(
+            Alert("a1", "Zagrożenie pożarowe", "Zgłaszający: Jan Kowalski\nLiczba osób w grupie: 4\nPILNE wezwanie pomocy", "30.11.2026 12:05", pl.uczelnia.projekt.model.PriorytetAlertu.PILNY),
+            Alert("a2", "Awaria zasilania", "Zgłaszający: Anna Nowak\nLiczba osób w grupie: 1\nZgłoszenie zwykłe (niepilne)", "30.11.2026 10:40", pl.uczelnia.projekt.model.PriorytetAlertu.NORMALNY)
+        )
+    }
+
+    val elementy = when (stanAlertow) {
+        is StanEkranu.Dane -> if (stanAlertow.elementy.isNotEmpty()) stanAlertow.elementy else przykladoweAlerty
+        else -> przykladoweAlerty
+    }
+
     Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        ElevatedCard(modifier = Modifier.fillMaxWidth()) {
-            Column(modifier = Modifier.padding(16.dp)) {
-                Text("System Zarządzania Ewakuacją", style = MaterialTheme.typography.titleLarge)
-                Spacer(modifier = Modifier.height(8.dp))
-                Text("Wszystkie systemy monitorowania w gotowości. Stan aplikacji jest w pełni zabezpieczony przy obrocie.")
-            }
-        }
         SekcjaDanychZSieci(
-            tytul = "Ostatnie trzęsienia ziemi (USGS)",
-            stan = stanTrzesien,
-            tekstPusto = "Brak trzęsień ziemi o magnitudzie ≥ 4,5 w ostatnim czasie.",
-            onOdswiez = onOdswiezTrzesienia
-        ) { KartaTrzesienia(it) }
+            tytul = "Ostatnie alerty ewakuacyjne",
+            stan = StanEkranu.Dane(elementy),
+            tekstPusto = "Brak alertów ewakuacyjnych.",
+            onOdswiez = onOdswiezAlerty
+        ) { KartaAlertu(it) }
     }
 }
 

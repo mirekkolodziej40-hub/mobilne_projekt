@@ -8,16 +8,14 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import pl.uczelnia.projekt.model.Alert
-import pl.uczelnia.projekt.model.TrzesienieZiemi
 import pl.uczelnia.projekt.model.alertZeZgloszenia
 import pl.uczelnia.projekt.network.TrybSymulacji
 import pl.uczelnia.projekt.network.ZaleznosciSieci
@@ -25,16 +23,28 @@ import pl.uczelnia.projekt.ui.theme.ProjektTheme
 import pl.uczelnia.projekt.viewmodel.AlertyViewModel
 import pl.uczelnia.projekt.viewmodel.KomunikatWysylki
 import pl.uczelnia.projekt.viewmodel.StanEkranu
-import pl.uczelnia.projekt.viewmodel.TrzesieniaViewModel
 
 @Composable
-fun App() {
+fun App(zaleznosci: Zaleznosci? = null) {
     ObserwatorCyklu("AppRoot")
+
+    val scope = rememberCoroutineScope()
+    val ustawienia = zaleznosci?.datastore?.let { remember { pl.uczelnia.projekt.data.UstawieniaDataStore(it) } }
+    val trybCiemnyFlow by ustawienia?.trybCiemny?.collectAsState(initial = null) ?: remember { mutableStateOf(null) }
+    val powiadomieniaFlow by ustawienia?.powiadomienia?.collectAsState(initial = null) ?: remember { mutableStateOf(null) }
 
     val focusManager = LocalFocusManager.current
     val systemDark = isSystemInDarkTheme()
     // Tryb ciemny z ekranu ustawień (domyślnie zgodny z systemem); zachowywany przy obrocie
     var settingDarkMode by rememberSaveable { mutableStateOf(systemDark) }
+    LaunchedEffect(trybCiemnyFlow) {
+        trybCiemnyFlow?.let { settingDarkMode = it }
+    }
+
+    var settingNotifications by rememberSaveable { mutableStateOf(true) }
+    LaunchedEffect(powiadomieniaFlow) {
+        powiadomieniaFlow?.let { settingNotifications = it }
+    }
 
     ProjektTheme(darkTheme = settingDarkMode) {
         PaskiSystemowe(settingDarkMode)
@@ -69,10 +79,8 @@ fun App() {
 
         // Etap 4: ViewModele z danymi z API. Przeżywają obrót ekranu (ViewModelStore aktywności),
         // więc po obrocie nie ma ponownego pobierania; giną razem z procesem.
-        val alertyVm: AlertyViewModel = viewModel { AlertyViewModel(ZaleznosciSieci.alertyApi) }
-        val trzesieniaVm: TrzesieniaViewModel = viewModel { TrzesieniaViewModel(ZaleznosciSieci.trzesieniaApi) }
+        val alertyVm: AlertyViewModel = viewModel { AlertyViewModel(ZaleznosciSieci.alertyApi, zaleznosci?.db) }
         val stanAlertow by alertyVm.stan.collectAsStateWithLifecycle()
-        val stanTrzesien by trzesieniaVm.stan.collectAsStateWithLifecycle()
         val wysylanie by alertyVm.wysylanie.collectAsStateWithLifecycle()
         val komunikatWysylki by alertyVm.komunikat.collectAsStateWithLifecycle()
         val trybSymulacji by ZaleznosciSieci.symulacja.tryb.collectAsStateWithLifecycle()
@@ -96,7 +104,6 @@ fun App() {
         val onZmienTrybSymulacji: (TrybSymulacji) -> Unit = {
             ZaleznosciSieci.symulacja.ustaw(it)
             alertyVm.odswiez()
-            trzesieniaVm.odswiez()
         }
 
         BoxWithConstraints(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))) {
@@ -142,15 +149,13 @@ fun App() {
                             formError = formError,
                             onSubmitForm = onSubmitForm,
                             settingNotifications = settingNotifications,
-                            onSettingNotificationsChanged = { settingNotifications = it },
+                            onSettingNotificationsChanged = { settingNotifications = it; scope.launch { ustawienia?.zapiszPowiadomienia(it) } },
                             settingDarkMode = settingDarkMode,
-                            onSettingDarkModeChanged = { settingDarkMode = it },
+                            onSettingDarkModeChanged = { settingDarkMode = it; scope.launch { ustawienia?.zapiszTrybCiemny(it) } },
                             settingOfflineMode = settingOfflineMode,
                             onSettingOfflineModeChanged = { settingOfflineMode = it },
                             stanAlertow = stanAlertow,
                             onOdswiezAlerty = alertyVm::odswiez,
-                            stanTrzesien = stanTrzesien,
-                            onOdswiezTrzesienia = trzesieniaVm::odswiez,
                             trybSymulacji = trybSymulacji,
                             onZmienTrybSymulacji = onZmienTrybSymulacji,
                             wysylanie = wysylanie,
@@ -199,15 +204,13 @@ fun App() {
                             formError = formError,
                             onSubmitForm = onSubmitForm,
                             settingNotifications = settingNotifications,
-                            onSettingNotificationsChanged = { settingNotifications = it },
+                            onSettingNotificationsChanged = { settingNotifications = it; scope.launch { ustawienia?.zapiszPowiadomienia(it) } },
                             settingDarkMode = settingDarkMode,
-                            onSettingDarkModeChanged = { settingDarkMode = it },
+                            onSettingDarkModeChanged = { settingDarkMode = it; scope.launch { ustawienia?.zapiszTrybCiemny(it) } },
                             settingOfflineMode = settingOfflineMode,
                             onSettingOfflineModeChanged = { settingOfflineMode = it },
                             stanAlertow = stanAlertow,
                             onOdswiezAlerty = alertyVm::odswiez,
-                            stanTrzesien = stanTrzesien,
-                            onOdswiezTrzesienia = trzesieniaVm::odswiez,
                             trybSymulacji = trybSymulacji,
                             onZmienTrybSymulacji = onZmienTrybSymulacji,
                             wysylanie = wysylanie,
@@ -248,8 +251,6 @@ fun ScreenContentRouter(
     onSettingOfflineModeChanged: (Boolean) -> Unit,
     stanAlertow: StanEkranu<Alert>,
     onOdswiezAlerty: () -> Unit,
-    stanTrzesien: StanEkranu<TrzesienieZiemi>,
-    onOdswiezTrzesienia: () -> Unit,
     trybSymulacji: TrybSymulacji,
     onZmienTrybSymulacji: (TrybSymulacji) -> Unit,
     wysylanie: Boolean,
@@ -265,22 +266,31 @@ fun ScreenContentRouter(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .imePadding()
-            // Dotknięcie tła chowa klawiaturę
-            .pointerInput(Unit) { detectTapGestures(onTap = { focusManager.clearFocus() }) }
-            .verticalScroll(scrollState)
-            .padding(16.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+            .imePadding(),
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Text(text = "Ekran: ${screen.title}", style = MaterialTheme.typography.headlineMedium)
+        Text(
+            text = screen.title,
+            style = MaterialTheme.typography.headlineMedium,
+            modifier = Modifier.padding(16.dp)
+        )
 
-        when (screen) {
-            is Screen.Home -> EkranStartowy(stanTrzesien, onOdswiezTrzesienia)
-            is Screen.Search -> EkranSzukaj(searchQuery, onSearchQueryChanged, filterCategory, onFilterChanged)
-            is Screen.Notifications -> EkranPowiadomienia(settingNotifications, onSettingNotificationsChanged, settingDarkMode, onSettingDarkModeChanged, settingOfflineMode, onSettingOfflineModeChanged, stanAlertow, onOdswiezAlerty, trybSymulacji, onZmienTrybSymulacji)
-            is Screen.Favorites -> EkranUlubione()
-            is Screen.Profile -> EkranProfil(formName, onFormNameChanged, formEmail, onFormEmailChanged, formCount, onFormCountChanged, formType, onFormTypeChanged, formIsUrgent, onFormUrgentChanged, formSubmitted, formError, onSubmitForm, wysylanie, komunikatWysylki)
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .weight(1f)
+                .verticalScroll(scrollState)
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            when (screen) {
+                is Screen.Home -> EkranStartowy(stanAlertow, onOdswiezAlerty)
+                is Screen.Search -> EkranSzukaj(searchQuery, onSearchQueryChanged, filterCategory, onFilterChanged)
+                is Screen.Notifications -> EkranPowiadomienia(settingNotifications, onSettingNotificationsChanged, settingDarkMode, onSettingDarkModeChanged, settingOfflineMode, onSettingOfflineModeChanged, stanAlertow, onOdswiezAlerty, trybSymulacji, onZmienTrybSymulacji)
+                is Screen.Favorites -> EkranUlubione()
+                is Screen.Profile -> EkranProfil(formName, onFormNameChanged, formEmail, onFormEmailChanged, formCount, onFormCountChanged, formType, onFormTypeChanged, formIsUrgent, onFormUrgentChanged, formSubmitted, formError, onSubmitForm, wysylanie, komunikatWysylki)
+            }
         }
     }
 }
