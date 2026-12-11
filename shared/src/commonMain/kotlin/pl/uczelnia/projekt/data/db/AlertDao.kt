@@ -4,6 +4,7 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -22,4 +23,11 @@ interface AlertDao {
 
     @Query("DELETE FROM alerty")
     suspend fun clearAll()
+
+    /** Retencja (Etap 7): podmiana całej zawartości w jednej transakcji – anulowanie nie zostawi pustej bazy. */
+    @Transaction
+    suspend fun zastap(alerty: List<AlertEntity>) {
+        clearAll()
+        insertAll(alerty)
+    }
 }

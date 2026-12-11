@@ -12,9 +12,6 @@ enum class TrybSymulacji(val opis: String) {
     WOLNA_SIEC("Wolna sieć (opóźnienie 5 s, bez błędu)");
 }
 
-/** Pokazywać kartę „Symuluj błąd” w zakładce Alerty (wyłączyć w wersji produkcyjnej). */
-const val TRYB_DEWELOPERSKI = true
-
 class SymulacjaBledow {
     private val _tryb = MutableStateFlow(TrybSymulacji.BRAK)
     val tryb: StateFlow<TrybSymulacji> = _tryb

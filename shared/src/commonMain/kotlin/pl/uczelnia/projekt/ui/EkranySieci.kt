@@ -3,6 +3,11 @@ package pl.uczelnia.projekt.ui
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ExitToApp
+import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.Call
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Place
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Warning
@@ -10,13 +15,22 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import pl.uczelnia.projekt.data.Priorytet
 import pl.uczelnia.projekt.model.Alert
+import pl.uczelnia.projekt.model.KategoriaAlertu
+import pl.uczelnia.projekt.model.kategoria
+import pl.uczelnia.projekt.model.kodyBudynkow
+import pl.uczelnia.projekt.model.nazwaMiejsca
+import pl.uczelnia.projekt.model.STRAZ_AKADEMICKA
+import pl.uczelnia.projekt.model.formatujNumer
 import pl.uczelnia.projekt.model.PriorytetAlertu
 import pl.uczelnia.projekt.model.TrzesienieZiemi
 import pl.uczelnia.projekt.network.TrybSymulacji
@@ -106,39 +120,116 @@ fun StanPusty(tekst: String, onOdswiez: () -> Unit, modifier: Modifier = Modifie
     }
 }
 
-/** Plakietka w kolorach priorytetów z motywu aplikacji. */
+/** Plakietka w kolorach priorytetów z motywu aplikacji; poziom zawsze także jako tekst (nie tylko kolor). */
 @Composable
-private fun Plakietka(tekst: String, poziom: Priorytet) {
+internal fun Plakietka(tekst: String, poziom: Priorytet, ikona: ImageVector? = null) {
     val k = priorytetKolory(poziom)
     Surface(shape = MaterialTheme.shapes.small, color = k.tlo, contentColor = k.tekst) {
-        Text(tekst, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
+        Row(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (ikona != null) {
+                Icon(ikona, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp))
+            }
+            Text(tekst, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+        }
     }
 }
 
-private fun PriorytetAlertu.naPoziom(): Priorytet = when (this) {
+internal fun PriorytetAlertu.naPoziom(): Priorytet = when (this) {
     PriorytetAlertu.PILNY, PriorytetAlertu.WYSOKI -> Priorytet.WYSOKI
     PriorytetAlertu.NORMALNY -> Priorytet.SREDNI
     else -> Priorytet.NISKI
 }
 
+/** Ikona kategorii – zawsze razem z nazwą kategorii (informacja nie opiera się na samej ikonie). */
+fun KategoriaAlertu.ikona(): ImageVector = when (this) {
+    KategoriaAlertu.EWAKUACJA -> Icons.AutoMirrored.Filled.ExitToApp
+    KategoriaAlertu.POZAR, KategoriaAlertu.ZAGROZENIE_CHEMICZNE -> Icons.Filled.Warning
+    KategoriaAlertu.AWARIA -> Icons.Filled.Build
+    KategoriaAlertu.ZAMKNIECIE_BUDYNKU -> Icons.Filled.Lock
+    KategoriaAlertu.INNE -> Icons.Filled.Info
+}
+
+/**
+ * Karta alertu (Etap 7). Kolejność dopasowana do czytania w stresie:
+ * kategoria i poziom → tytuł → „Co robić” → miejsce → treść → czas i źródło → telefon do Straży.
+ * Bez ucinania tekstu; dla czytnika ekranu cała karta jest jednym elementem z pełnym opisem.
+ */
 @Composable
-fun KartaAlertu(alert: Alert, modifier: Modifier = Modifier) {
+fun KartaAlertu(
+    alert: Alert,
+    modifier: Modifier = Modifier,
+    onZadzwonDoStrazy: (() -> Unit)? = null
+) {
+    val kategoria = alert.kategoria()
+    val miejsca = alert.kodyBudynkow().joinToString(", ") { nazwaMiejsca(it) }
+    val pilny = alert.priorytet == PriorytetAlertu.PILNY
+    // Miejsce jest już w osobnym wierszu – linia „Miejsce: …” z treści zgłoszenia byłaby powtórzeniem
+    val tresc = alert.tresc.lines().filterNot { it.startsWith("Miejsce: ") }.joinToString("\n").trim()
+    val opisDlaCzytnika = buildString {
+        append(if (pilny) "Pilny alert. " else "Alert, priorytet ${alert.priorytet.opis}. ")
+        append(kategoria.nazwa).append(". ").append(alert.tytul).append(". ")
+        append("Co robić: ").append(kategoria.akcja).append(" ")
+        append("Miejsce: ").append(miejsca).append(". ")
+        if (tresc.isNotBlank()) append(tresc.replace('\n', ' ')).append(". ")
+        append("Wysłano ").append(alert.czas).append(". Źródło: zgłoszenie użytkownika, niezweryfikowane.")
+    }
     ElevatedCard(modifier = modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.padding(12.dp)) {
+        Column(
+            modifier = Modifier
+                .padding(16.dp)
+                .semantics(mergeDescendants = true) { contentDescription = opisDlaCzytnika }
+        ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(kategoria.ikona(), contentDescription = null, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.width(6.dp))
                 Text(
-                    alert.tytul, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f)
+                    kategoria.nazwa.uppercase(),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f)
                 )
-                Spacer(Modifier.width(8.dp))
-                Plakietka(alert.priorytet.opis, alert.priorytet.naPoziom())
+                Plakietka(
+                    if (pilny) "PILNY" else alert.priorytet.opis,
+                    alert.priorytet.naPoziom(),
+                    ikona = if (pilny) Icons.Filled.Warning else null
+                )
             }
-            if (alert.tresc.isNotBlank()) {
-                Spacer(Modifier.height(4.dp))
-                Text(alert.tresc, style = MaterialTheme.typography.bodyMedium, maxLines = 4, overflow = TextOverflow.Ellipsis)
+            Spacer(Modifier.height(8.dp))
+            Text(alert.tytul, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "Co robić: ${kategoria.akcja}",
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.SemiBold
+            )
+            Spacer(Modifier.height(6.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Filled.Place, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp))
+                Text(miejsca, style = MaterialTheme.typography.bodyMedium)
             }
-            Spacer(Modifier.height(4.dp))
-            Text(alert.czas, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (tresc.isNotBlank()) {
+                Spacer(Modifier.height(6.dp))
+                Text(tresc, style = MaterialTheme.typography.bodyMedium)
+            }
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "${alert.czas} · zgłoszenie użytkownika (niezweryfikowane)",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            if (pilny && onZadzwonDoStrazy != null) {
+                Spacer(Modifier.height(8.dp))
+                OutlinedButton(onClick = onZadzwonDoStrazy, modifier = Modifier.fillMaxWidth()) {
+                    Icon(Icons.Filled.Call, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Zadzwoń do Straży Akademickiej (${formatujNumer(STRAZ_AKADEMICKA.numer)})")
+                }
+            }
         }
     }
 }
@@ -179,7 +270,7 @@ fun KartaSymulacjiBledow(
         Column(modifier = Modifier.padding(12.dp)) {
             Text("Tryb deweloperski: symuluj błąd sieci", style = MaterialTheme.typography.titleSmall)
             Text(
-                "Dotyczy alertów i trzęsień ziemi; zmiana od razu odświeża obie listy.",
+                "Dotyczy listy alertów i wysyłki zgłoszeń; zmiana od razu odświeża listę. Widoczne tylko w wersji debug.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

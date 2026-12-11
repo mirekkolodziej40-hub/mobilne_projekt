@@ -4,7 +4,7 @@ import androidx.compose.runtime.Composable
 import platform.Foundation.NSURL
 import platform.Foundation.NSUUID
 import platform.UIKit.UIApplication
-import platform.UIKit.UIApplicationOpenSettingsURLString
+import platform.UIKit.UIApplicationOpenNotificationSettingsURLString
 import platform.UserNotifications.UNAuthorizationStatusAuthorized
 import platform.UserNotifications.UNAuthorizationStatusProvisional
 import platform.UserNotifications.UNNotification
@@ -102,7 +102,8 @@ actual fun rememberProsbaOPowiadomienia(
 @Composable
 actual fun rememberOtworzUstawieniaPowiadomien(): () -> Unit {
     return {
-        NSURL.URLWithString(UIApplicationOpenSettingsURLString)?.let { url ->
+        // iOS 16+: od razu ekran powiadomień tej aplikacji (zamiast ogólnych ustawień)
+        NSURL.URLWithString(UIApplicationOpenNotificationSettingsURLString)?.let { url ->
             UIApplication.sharedApplication.openURL(url, options = emptyMap<Any?, Any>(), completionHandler = null)
         }
     }

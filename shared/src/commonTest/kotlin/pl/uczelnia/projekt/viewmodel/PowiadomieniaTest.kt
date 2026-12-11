@@ -25,9 +25,9 @@ import kotlin.test.assertTrue
 
 /** Etap 6: logika powiadomień w warstwie stanu (AlertyViewModel). */
 
-private data class Pokazane(val tytul: String, val tresc: String, val rodzaj: RodzajPowiadomienia)
+internal data class Pokazane(val tytul: String, val tresc: String, val rodzaj: RodzajPowiadomienia)
 
-private class FalszywePowiadomienia : Powiadomienia {
+internal class FalszywePowiadomienia : Powiadomienia {
     val pokazane = mutableListOf<Pokazane>()
     override fun pokaz(tytul: String, tresc: String, rodzaj: RodzajPowiadomienia, opoznienieSek: Int) {
         pokazane += Pokazane(tytul, tresc, rodzaj)
@@ -35,15 +35,32 @@ private class FalszywePowiadomienia : Powiadomienia {
     override fun sprawdzZgode(wynik: (Boolean) -> Unit) = wynik(true)
 }
 
-private class FalszyweUstawienia(wlaczone: Boolean) : Ustawienia {
+internal class FalszyweUstawienia(wlaczone: Boolean, budynki: Set<String> = emptySet()) : Ustawienia {
     private val stan = MutableStateFlow(wlaczone)
     override val powiadomieniaWlaczone: StateFlow<Boolean> = stan
     override suspend fun ustawPowiadomienia(wlaczone: Boolean) {
         stan.value = wlaczone
     }
+
+    private val budynkiStan = MutableStateFlow(budynki)
+    override val mojeBudynki: StateFlow<Set<String>> = budynkiStan
+    override suspend fun przelaczBudynek(kod: String) {
+        budynkiStan.value = if (kod in budynkiStan.value) budynkiStan.value - kod else budynkiStan.value + kod
+    }
+
+    private val synchronizacja = MutableStateFlow<Long?>(null)
+    override val ostatniaSynchronizacja: StateFlow<Long?> = synchronizacja
+    override suspend fun zapiszSynchronizacje(czasMs: Long) {
+        synchronizacja.value = czasMs
+    }
+
+    override suspend fun usunDaneUzytkownika() {
+        budynkiStan.value = emptySet()
+        synchronizacja.value = null
+    }
 }
 
-private class ApiAlertow : AlertyApi {
+internal class ApiAlertow : AlertyApi {
     var alerty: List<Alert> = emptyList()
     private var licznik = 0
 
@@ -173,5 +190,82 @@ class PowiadomieniaTest {
         vm.wyslij(zgloszenie)
         advanceUntilIdle()
         assertTrue(powiadomienia.pokazane.isEmpty())
+    }
+
+    @Test
+    fun pilnyAlert_innegoBudynku_brakPowiadomienia_aKampusIMojBudynek_tak() = runTest(dispatcher) {
+        val api = ApiAlertow()
+        val powiadomienia = FalszywePowiadomienia()
+        val vm = AlertyViewModel(api, powiadomienia = powiadomienia, ustawienia = FalszyweUstawienia(true, setOf("WEII")))
+        advanceUntilIdle()
+
+        // Alert dla innego budynku – bez powiadomienia
+        api.alerty = listOf(Alert("10", "Pożar – WM", "", "11.12.2026 10:00", PriorytetAlertu.PILNY, listOf("bud:WM")))
+        vm.odswiez(); advanceUntilIdle()
+        assertTrue(powiadomienia.pokazane.isEmpty())
+
+        // Alert dla mojego budynku – powiadomienie z nazwą budynku z wbudowanej listy
+        api.alerty = listOf(Alert("11", "x", "", "11.12.2026 10:01", PriorytetAlertu.PILNY, listOf("bud:WEII"))) + api.alerty
+        vm.odswiez(); advanceUntilIdle()
+        assertEquals(1, powiadomienia.pokazane.size)
+        assertTrue(powiadomienia.pokazane.last().tresc.contains("Wydział Elektrotechniki i Informatyki"))
+
+        // Alert dla całego kampusu – powiadomienie
+        api.alerty = listOf(Alert("12", "x", "", "11.12.2026 10:02", PriorytetAlertu.PILNY, listOf("bud:KAMPUS"))) + api.alerty
+        vm.odswiez(); advanceUntilIdle()
+        assertEquals(2, powiadomienia.pokazane.size)
+        assertTrue(powiadomienia.pokazane.last().tresc.contains("całego kampusu"))
+    }
+
+    @Test
+    fun nieznanyKodBudynku_nieTrafiaDoPowiadomienia() = runTest(dispatcher) {
+        val api = ApiAlertow()
+        val powiadomienia = FalszywePowiadomienia()
+        val vm = AlertyViewModel(api, powiadomienia = powiadomienia, ustawienia = FalszyweUstawienia(true))
+        advanceUntilIdle()
+        api.alerty = listOf(Alert("20", "x", "", "11.12.2026 10:00", PriorytetAlertu.PILNY, listOf("bud:Jan Kowalski 600100200")))
+        vm.odswiez(); advanceUntilIdle()
+        val p = powiadomienia.pokazane.single()
+        assertFalse(p.tresc.contains("Kowalski"))
+    }
+
+    @Test
+    fun synchronizacja_iTrybOffline() = runTest(dispatcher) {
+        val api = ApiAlertow().apply { alerty = listOf(alert("1", PriorytetAlertu.NORMALNY)) }
+        val ustawienia = FalszyweUstawienia(false)
+        val vm = AlertyViewModel(api, ustawienia = ustawienia, zegar = { 1_000L })
+        advanceUntilIdle()
+        assertEquals(1_000L, vm.ostatniaSynchronizacja.value)
+        assertFalse(vm.zPamieci.value)
+
+        vm.przelaczBudynek("WM")
+        advanceUntilIdle()
+        assertEquals(setOf("WM"), vm.mojeBudynki.value)
+    }
+
+    @Test
+    fun tytulPowiadomienia_zKategorii_nieZawszeEwakuacja() = runTest(dispatcher) {
+        val api = ApiAlertow()
+        val powiadomienia = FalszywePowiadomienia()
+        val vm = AlertyViewModel(api, powiadomienia = powiadomienia, ustawienia = FalszyweUstawienia(true))
+        advanceUntilIdle()
+        api.alerty = listOf(Alert("30", "Awaria – Cały kampus", "", "11.12.2026 10:00", PriorytetAlertu.PILNY, listOf("kat:AWARIA", "bud:KAMPUS")))
+        vm.odswiez(); advanceUntilIdle()
+        assertEquals("Pilny alert: Awaria", powiadomienia.pokazane.single().tytul)
+    }
+
+    @Test
+    fun usunDaneUzytkownika_czysciListeBudynkiISynchronizacje() = runTest(dispatcher) {
+        val api = ApiAlertow().apply { alerty = listOf(alert("1", PriorytetAlertu.NORMALNY)) }
+        val ustawienia = FalszyweUstawienia(false, setOf("WM"))
+        val vm = AlertyViewModel(api, ustawienia = ustawienia, zegar = { 5L })
+        advanceUntilIdle()
+        assertTrue(vm.stan.value is StanEkranu.Dane)
+
+        vm.usunDaneUzytkownika()
+        advanceUntilIdle()
+        assertEquals(StanEkranu.Pusto, vm.stan.value)
+        assertEquals(null, vm.ostatniaSynchronizacja.value)
+        assertEquals(emptySet(), vm.mojeBudynki.value)
     }
 }

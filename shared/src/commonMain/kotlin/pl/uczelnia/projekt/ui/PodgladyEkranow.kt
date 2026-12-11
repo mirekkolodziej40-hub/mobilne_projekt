@@ -8,73 +8,68 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import pl.uczelnia.projekt.EkranPowiadomienia
-import pl.uczelnia.projekt.EkranStartowy
+import pl.uczelnia.projekt.EkranAlerty
+import pl.uczelnia.projekt.EkranPomoc
+import pl.uczelnia.projekt.WidokAlertow
 import pl.uczelnia.projekt.model.Alert
 import pl.uczelnia.projekt.model.PriorytetAlertu
-import pl.uczelnia.projekt.network.TrybSymulacji
 import pl.uczelnia.projekt.ui.theme.ProjektTheme
 import pl.uczelnia.projekt.viewmodel.StanEkranu
 
-// Podglądy (@Preview) każdego z czterech stanów obu ekranów z danymi z sieci (zadanie 5.7).
+// Podglądy (@Preview) stanów zakładki Alerty (Etap 7) i zakładki Pomoc. Dane tylko do podglądu w IDE.
 
-private val przykladoweAlerty = listOf(
-    Alert("a1", "Zagrożenie pożarowe", "Zgłaszający: Jan Kowalski\nLiczba osób w grupie: 4\nPILNE wezwanie pomocy", "30.11.2026 12:05", PriorytetAlertu.PILNY),
-    Alert("a2", "Awaria zasilania", "Zgłaszający: Anna Nowak\nLiczba osób w grupie: 1\nZgłoszenie zwykłe (niepilne)", "30.11.2026 10:40", PriorytetAlertu.NORMALNY)
+private val alertyDoPodgladu = listOf(
+    Alert(
+        "a1", "Pożar – Wydział Elektrotechniki i Informatyki",
+        "Miejsce: Wydział Elektrotechniki i Informatyki\nLiczba osób w grupie: 4\nPILNE wezwanie pomocy",
+        "11.12.2026 12:05", PriorytetAlertu.PILNY, listOf("kat:POZAR", "bud:WEII")
+    ),
+    Alert(
+        "a2", "Awaria – Cały kampus",
+        "Miejsce: Cały kampus\nLiczba osób w grupie: 1\nZgłoszenie zwykłe (niepilne)",
+        "11.12.2026 10:40", PriorytetAlertu.NORMALNY, listOf("kat:AWARIA", "bud:KAMPUS")
+    )
 )
 
 private const val BLAD_PRZYKLAD =
     "Brak połączenia z internetem lub serwer jest nieosiągalny. Sprawdź sieć i spróbuj ponownie."
 
 @Composable
-private fun Ramka(content: @Composable () -> Unit) {
-    ProjektTheme(darkTheme = false) {
+private fun Ramka(ciemny: Boolean = false, content: @Composable () -> Unit) {
+    ProjektTheme(darkTheme = ciemny) {
         Column(Modifier.background(MaterialTheme.colorScheme.background).padding(16.dp)) { content() }
     }
 }
 
 @Composable
-private fun PodgladStart(stan: StanEkranu<Alert>) = Ramka { EkranStartowy(stan, onOdswiezAlerty = {}) }
-
-@Composable
-private fun PodgladAlerty(stan: StanEkranu<Alert>) = Ramka {
-    EkranPowiadomienia(
-        settingNotifications = true, onSettingNotificationsChanged = {},
-        settingDarkMode = false, onSettingDarkModeChanged = {},
-        settingOfflineMode = true, onSettingOfflineModeChanged = {},
-        stanAlertow = stan, onOdswiezAlerty = {},
-        trybSymulacji = TrybSymulacji.BRAK, onZmienTrybSymulacji = {}
-    )
+private fun PodgladAlerty(widok: WidokAlertow, ciemny: Boolean = false) = Ramka(ciemny) {
+    EkranAlerty(widok, onOdswiez = {}, onZadzwon = {}, onWybierzBudynki = {})
 }
 
 @Preview
 @Composable
-fun PodgladStartLadowanie() = PodgladStart(StanEkranu.Ladowanie)
+fun PodgladAlertyLadowanie() = PodgladAlerty(WidokAlertow(StanEkranu.Ladowanie))
 
 @Preview
 @Composable
-fun PodgladStartDane() = PodgladStart(StanEkranu.Dane(przykladoweAlerty))
+fun PodgladAlertyDane() = PodgladAlerty(WidokAlertow(StanEkranu.Dane(alertyDoPodgladu), setOf("WEII"), 1796034839363))
 
 @Preview
 @Composable
-fun PodgladStartBlad() = PodgladStart(StanEkranu.Blad(BLAD_PRZYKLAD))
+fun PodgladAlertyDaneCiemny() = PodgladAlerty(WidokAlertow(StanEkranu.Dane(alertyDoPodgladu), setOf("WEII"), 1796034839363), ciemny = true)
 
 @Preview
 @Composable
-fun PodgladStartPusto() = PodgladStart(StanEkranu.Pusto)
+fun PodgladAlertyOffline() = PodgladAlerty(WidokAlertow(StanEkranu.Dane(alertyDoPodgladu), emptySet(), 1796034839363, zPamieci = true))
 
 @Preview
 @Composable
-fun PodgladAlertyLadowanie() = PodgladAlerty(StanEkranu.Ladowanie)
+fun PodgladAlertyBlad() = PodgladAlerty(WidokAlertow(StanEkranu.Blad(BLAD_PRZYKLAD)))
 
 @Preview
 @Composable
-fun PodgladAlertyDane() = PodgladAlerty(StanEkranu.Dane(przykladoweAlerty))
+fun PodgladAlertyPusto() = PodgladAlerty(WidokAlertow(StanEkranu.Pusto, ostatniaSynchronizacja = 1796034839363))
 
 @Preview
 @Composable
-fun PodgladAlertyBlad() = PodgladAlerty(StanEkranu.Blad("Nie znaleziono zasobu (błąd 404). Adres usługi mógł się zmienić."))
-
-@Preview
-@Composable
-fun PodgladAlertyPusto() = PodgladAlerty(StanEkranu.Pusto)
+fun PodgladPomoc() = Ramka { EkranPomoc(onZadzwon = {}) }

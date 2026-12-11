@@ -46,6 +46,13 @@ abstract class ViewModelListy<T> : ViewModel() {
         }
     }
 
+    /** Przerywa trwające pobieranie i ustawia stan (np. po usunięciu danych). */
+    protected fun przerwijIUstaw(nowy: StanEkranu<T>) {
+        zadanie?.cancel()
+        zadanie = null
+        _stan.value = nowy
+    }
+
     /** Ponowienie po błędzie (przycisk „Spróbuj ponownie”). */
     fun ponow() = odswiez()
 }

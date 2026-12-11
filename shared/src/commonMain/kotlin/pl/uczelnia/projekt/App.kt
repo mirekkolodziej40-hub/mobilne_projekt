@@ -1,40 +1,51 @@
 package pl.uczelnia.projekt
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
-import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import pl.uczelnia.projekt.model.Alert
+import kotlinx.coroutines.launch
+import pl.uczelnia.projekt.data.DaneProfilu
+import pl.uczelnia.projekt.data.UstawieniaDataStore
+import pl.uczelnia.projekt.data.poprawnyEmail
+import pl.uczelnia.projekt.model.BladZgloszenia
+import pl.uczelnia.projekt.model.KategoriaAlertu
+import pl.uczelnia.projekt.model.Zgloszenie
 import pl.uczelnia.projekt.model.alertZeZgloszenia
+import pl.uczelnia.projekt.model.waliduj
 import pl.uczelnia.projekt.network.TrybSymulacji
 import pl.uczelnia.projekt.network.ZaleznosciSieci
 import pl.uczelnia.projekt.ui.theme.ProjektTheme
 import pl.uczelnia.projekt.viewmodel.AlertyViewModel
 import pl.uczelnia.projekt.viewmodel.KomunikatWysylki
-import pl.uczelnia.projekt.viewmodel.StanEkranu
 
 @Composable
 fun App(zaleznosci: Zaleznosci? = null) {
     ObserwatorCyklu("AppRoot")
 
     val scope = rememberCoroutineScope()
-    val ustawienia = zaleznosci?.datastore?.let { remember { pl.uczelnia.projekt.data.UstawieniaDataStore(it) } }
+    val ustawienia = zaleznosci?.datastore?.let { remember { UstawieniaDataStore(it) } }
     val trybCiemnyFlow by ustawienia?.trybCiemny?.collectAsState(initial = null) ?: remember { mutableStateOf(null) }
+    // null = profil jeszcze nie wczytany z DataStore (nie nadpisujemy wtedy kopii roboczej)
+    val profil by ustawienia?.profil?.collectAsState(initial = null) ?: remember { mutableStateOf(DaneProfilu()) }
 
     val focusManager = LocalFocusManager.current
     val systemDark = isSystemInDarkTheme()
-    // Tryb ciemny z ekranu ustawień (domyślnie zgodny z systemem); zachowywany przy obrocie
+    // Tryb ciemny z Profilu (domyślnie zgodny z systemem); zachowywany przy obrocie
     var settingDarkMode by rememberSaveable { mutableStateOf(systemDark) }
     LaunchedEffect(trybCiemnyFlow) {
         trybCiemnyFlow?.let { settingDarkMode = it }
@@ -42,36 +53,12 @@ fun App(zaleznosci: Zaleznosci? = null) {
 
     ProjektTheme(darkTheme = settingDarkMode) {
         PaskiSystemowe(settingDarkMode)
-        val items = listOf(
-            Screen.Home,
-            Screen.Search,
-            Screen.Notifications,
-            Screen.Favorites,
-            Screen.Profile
-        )
 
         // Zachowanie wybranej zakładki (rememberSaveable)
-        var selectedRoute by rememberSaveable { mutableStateOf(Screen.Home.route) }
+        var selectedRoute by rememberSaveable { mutableStateOf(Screen.Alerty.route) }
         val selectedScreen = Screen.fromRoute(selectedRoute)
 
-        // Stany ekranów zachowywane przy obrocie i wstrzymaniu (rememberSaveable)
-        var searchQuery by rememberSaveable { mutableStateOf("") }
-        var filterCategory by rememberSaveable { mutableStateOf("Wszystkie") }
-        
-        // Stan formularza z walidacją (Zadanie 2.8)
-        var formName by rememberSaveable { mutableStateOf("") }
-        var formEmail by rememberSaveable { mutableStateOf("") }
-        var formCount by rememberSaveable { mutableStateOf("1") }
-        var formIsUrgent by rememberSaveable { mutableStateOf(false) }
-        var formSubmitted by rememberSaveable { mutableStateOf(false) }
-        var formError by rememberSaveable { mutableStateOf(false) }
-        var formType by rememberSaveable { mutableStateOf("Zagrożenie pożarowe") }
-
-        // Stan ustawień (Zadanie 2.9); powiadomienia – Etap 6, poniżej
-        var settingOfflineMode by rememberSaveable { mutableStateOf(true) }
-
-        // Etap 4: ViewModele z danymi z API. Przeżywają obrót ekranu (ViewModelStore aktywności),
-        // więc po obrocie nie ma ponownego pobierania; giną razem z procesem.
+        // Etap 4: ViewModel z danymi z API. Przeżywa obrót ekranu (ViewModelStore aktywności).
         val alertyVm: AlertyViewModel = viewModel {
             AlertyViewModel(
                 api = ZaleznosciSieci.alertyApi,
@@ -81,11 +68,80 @@ fun App(zaleznosci: Zaleznosci? = null) {
             )
         }
         val stanAlertow by alertyVm.stan.collectAsStateWithLifecycle()
+        val mojeBudynki by alertyVm.mojeBudynki.collectAsStateWithLifecycle()
+        val ostatniaSynchronizacja by alertyVm.ostatniaSynchronizacja.collectAsStateWithLifecycle()
+        val zPamieci by alertyVm.zPamieci.collectAsStateWithLifecycle()
         val wysylanie by alertyVm.wysylanie.collectAsStateWithLifecycle()
         val komunikatWysylki by alertyVm.komunikat.collectAsStateWithLifecycle()
         val trybSymulacji by ZaleznosciSieci.symulacja.tryb.collectAsStateWithLifecycle()
+        val widokAlertow = WidokAlertow(stanAlertow, mojeBudynki, ostatniaSynchronizacja, zPamieci)
 
-        // Etap 6 (zadania 7.7, 7.8): przełącznik powiadomień, wyjaśnienie, prośba o zgodę, odmowa.
+        val zadzwon = rememberZadzwon()
+
+        // --- Budynki: wyszukiwanie i filtr (rememberSaveable – przeżywają obrót) ---
+        var zapytanie by rememberSaveable { mutableStateOf("") }
+        var filtrBudynkow by rememberSaveable { mutableStateOf(FILTR_WSZYSTKIE) }
+
+        // --- Zgłoś: stan formularza z walidacją ---
+        var kategoria by rememberSaveable { mutableStateOf<String?>(null) }
+        var kodBudynku by rememberSaveable { mutableStateOf<String?>(null) }
+        var liczbaOsob by rememberSaveable { mutableStateOf("1") }
+        var pilne by rememberSaveable { mutableStateOf(false) }
+        var opis by rememberSaveable { mutableStateOf("") }
+        var pokazBledy by rememberSaveable { mutableStateOf(false) }
+        val zgloszenie = Zgloszenie(KategoriaAlertu.zKodu(kategoria), kodBudynku, liczbaOsob, pilne, opis)
+        val bledyZgloszenia: List<BladZgloszenia> = if (pokazBledy) waliduj(zgloszenie) else emptyList()
+        val edycjaZgloszenia: () -> Unit = { alertyVm.wyczyscKomunikat() }
+
+        // Po udanej wysyłce czyścimy formularz, żeby nie wysłać tego samego zgłoszenia drugi raz
+        LaunchedEffect(komunikatWysylki) {
+            if (komunikatWysylki is KomunikatWysylki.Sukces) {
+                kategoria = null; kodBudynku = null; liczbaOsob = "1"; pilne = false; opis = ""; pokazBledy = false
+            }
+        }
+        val onWyslijZgloszenie: () -> Unit = {
+            if (waliduj(zgloszenie).isEmpty()) {
+                pokazBledy = false
+                alertyVm.wyslij(alertZeZgloszenia(zgloszenie))
+            } else {
+                pokazBledy = true
+            }
+        }
+
+        // --- Profil: kopia robocza pól (przeżywa obrót i zmianę zakładki) ---
+        var imieRobocze by rememberSaveable { mutableStateOf<String?>(null) }
+        var emailRobocze by rememberSaveable { mutableStateOf<String?>(null) }
+        var bladEmail by rememberSaveable { mutableStateOf(false) }
+        var zapisano by rememberSaveable { mutableStateOf(false) }
+        LaunchedEffect(profil) {
+            val p = profil ?: return@LaunchedEffect
+            if (imieRobocze == null) imieRobocze = p.imie
+            if (emailRobocze == null) emailRobocze = p.email
+        }
+        val edycjaProfilu = EdycjaProfilu(
+            imie = imieRobocze ?: "",
+            email = emailRobocze ?: "",
+            bladEmail = bladEmail,
+            zapisano = zapisano,
+            onImie = { imieRobocze = it; zapisano = false },
+            onEmail = { emailRobocze = it; bladEmail = false; zapisano = false },
+            onZapisz = {
+                val email = (emailRobocze ?: "").trim()
+                if (!poprawnyEmail(email)) {
+                    bladEmail = true
+                } else {
+                    scope.launch { ustawienia?.zapiszProfil(DaneProfilu((imieRobocze ?: "").trim(), email)) }
+                    zapisano = true
+                }
+            }
+        )
+
+        val onZmienTrybSymulacji: (TrybSymulacji) -> Unit = {
+            ZaleznosciSieci.symulacja.ustaw(it)
+            alertyVm.odswiez()
+        }
+
+        // --- Etap 6 (zadania 7.7, 7.8): przełącznik powiadomień, wyjaśnienie, prośba o zgodę, odmowa ---
         // Stan przełącznika pochodzi z DataStore (przez ViewModel); bez zależności (podgląd) – stan lokalny.
         val powiadomieniaZUstawien by alertyVm.powiadomieniaWlaczone.collectAsStateWithLifecycle()
         var powiadomieniaLokalne by rememberSaveable { mutableStateOf(false) }
@@ -101,7 +157,7 @@ fun App(zaleznosci: Zaleznosci? = null) {
         }
         val otworzUstawieniaPowiadomien = rememberOtworzUstawieniaPowiadomien()
         // Zgoda mogła zostać wycofana w ustawieniach systemu – sprawdzamy przy każdym powrocie do aplikacji.
-        androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+        LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
             zaleznosci?.powiadomienia?.sprawdzZgode { dozwolone ->
                 zgodaSystemu = dozwolone
                 if (dozwolone) odmowaPowiadomien = false
@@ -124,141 +180,102 @@ fun App(zaleznosci: Zaleznosci? = null) {
             )
         }
 
-        // Sukces wysyłki zapisujemy w stanie formularza (rememberSaveable), jak w Etapie 2
-        LaunchedEffect(komunikatWysylki) {
-            if (komunikatWysylki is KomunikatWysylki.Sukces) formSubmitted = true
-        }
-
-        // Walidacja formularza, a po niej wysyłka zgłoszenia jako alert (zadanie 5.9)
-        val onSubmitForm: () -> Unit = {
-            if (formName.isBlank() || formEmail.isBlank()) {
-                formError = true
-                formSubmitted = false
-            } else {
-                formError = false
-                formSubmitted = false
-                alertyVm.wyslij(alertZeZgloszenia(formType, formName, formCount, formIsUrgent))
+        val zawartoscEkranu: @Composable () -> Unit = {
+            when (selectedScreen) {
+                Screen.Alerty -> EkranAlerty(
+                    widok = widokAlertow,
+                    onOdswiez = alertyVm::odswiez,
+                    onZadzwon = zadzwon,
+                    onWybierzBudynki = { selectedRoute = Screen.Budynki.route }
+                )
+                Screen.Budynki -> EkranBudynki(
+                    zapytanie = zapytanie, onZapytanie = { zapytanie = it },
+                    filtr = filtrBudynkow, onFiltr = { filtrBudynkow = it },
+                    mojeBudynki = mojeBudynki, onPrzelaczBudynek = alertyVm::przelaczBudynek,
+                    alerty = widokAlertow.alerty,
+                    onZadzwon = zadzwon
+                )
+                Screen.Zglos -> EkranZglos(
+                    kategoria = KategoriaAlertu.zKodu(kategoria), onKategoria = { kategoria = it.name; edycjaZgloszenia() },
+                    kodBudynku = kodBudynku, onBudynek = { kodBudynku = it; edycjaZgloszenia() },
+                    liczbaOsob = liczbaOsob, onLiczbaOsob = { liczbaOsob = it; edycjaZgloszenia() },
+                    pilne = pilne, onPilne = { pilne = it; edycjaZgloszenia() },
+                    opis = opis, onOpis = { opis = it; edycjaZgloszenia() },
+                    bledy = bledyZgloszenia,
+                    onWyslij = onWyslijZgloszenie,
+                    wysylanie = wysylanie,
+                    komunikat = komunikatWysylki,
+                    onZadzwon = zadzwon
+                )
+                Screen.Pomoc -> EkranPomoc(onZadzwon = zadzwon)
+                Screen.Profil -> EkranProfil(
+                    edycja = edycjaProfilu,
+                    powiadomienia = settingNotifications,
+                    onPowiadomienia = onSettingNotificationsChanged,
+                    odmowaPowiadomien = brakZgody,
+                    onOtworzUstawieniaPowiadomien = otworzUstawieniaPowiadomien,
+                    mojeBudynki = mojeBudynki,
+                    trybCiemny = settingDarkMode,
+                    onTrybCiemny = { settingDarkMode = it; scope.launch { ustawienia?.zapiszTrybCiemny(it) } },
+                    onUsunDane = {
+                        alertyVm.usunDaneUzytkownika()
+                        imieRobocze = ""; emailRobocze = ""; bladEmail = false; zapisano = false
+                    },
+                    trybSymulacji = trybSymulacji,
+                    onZmienTrybSymulacji = onZmienTrybSymulacji
+                )
             }
         }
-        val onZmienTrybSymulacji: (TrybSymulacji) -> Unit = {
-            ZaleznosciSieci.symulacja.ustaw(it)
-            alertyVm.odswiez()
-        }
 
-        BoxWithConstraints(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))) {
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.background)
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
+        ) {
             val isWideScreen = maxWidth >= 600.dp
+            val wybierz: (Screen) -> Unit = { focusManager.clearFocus(); selectedRoute = it.route }
 
             if (isWideScreen) {
                 Row(modifier = Modifier.fillMaxSize()) {
                     NavigationRail {
                         Spacer(modifier = Modifier.weight(1f))
-                        items.forEach { screen ->
+                        Screen.wszystkie.forEach { screen ->
                             NavigationRailItem(
-                                icon = { Icon(screen.icon, contentDescription = screen.title) },
-                                label = { Text(screen.etykieta, maxLines = 1, softWrap = false, style = MaterialTheme.typography.labelSmall) },
+                                icon = { Icon(screen.icon, contentDescription = null) },
+                                label = { Text(screen.title, maxLines = 1, softWrap = false, style = MaterialTheme.typography.labelSmall) },
                                 selected = selectedScreen == screen,
-                                onClick = { focusManager.clearFocus(); selectedRoute = screen.route }
+                                onClick = { wybierz(screen) }
                             )
                         }
                         Spacer(modifier = Modifier.weight(1f))
                     }
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .weight(1f),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        ScreenContentRouter(
-                            screen = selectedScreen,
-                            searchQuery = searchQuery,
-                            onSearchQueryChanged = { searchQuery = it },
-                            filterCategory = filterCategory,
-                            onFilterChanged = { filterCategory = it },
-                            formName = formName,
-                            onFormNameChanged = { formName = it; formError = false; alertyVm.wyczyscKomunikat() },
-                            formEmail = formEmail,
-                            onFormEmailChanged = { formEmail = it; formError = false; alertyVm.wyczyscKomunikat() },
-                            formCount = formCount,
-                            onFormCountChanged = { formCount = it },
-                            formType = formType,
-                            onFormTypeChanged = { formType = it },
-                            formIsUrgent = formIsUrgent,
-                            onFormUrgentChanged = { formIsUrgent = it },
-                            formSubmitted = formSubmitted,
-                            formError = formError,
-                            onSubmitForm = onSubmitForm,
-                            settingNotifications = settingNotifications,
-                            onSettingNotificationsChanged = onSettingNotificationsChanged,
-                            odmowaPowiadomien = brakZgody,
-                            onOtworzUstawieniaPowiadomien = otworzUstawieniaPowiadomien,
-                            settingDarkMode = settingDarkMode,
-                            onSettingDarkModeChanged = { settingDarkMode = it; scope.launch { ustawienia?.zapiszTrybCiemny(it) } },
-                            settingOfflineMode = settingOfflineMode,
-                            onSettingOfflineModeChanged = { settingOfflineMode = it },
-                            stanAlertow = stanAlertow,
-                            onOdswiezAlerty = alertyVm::odswiez,
-                            trybSymulacji = trybSymulacji,
-                            onZmienTrybSymulacji = onZmienTrybSymulacji,
-                            wysylanie = wysylanie,
-                            komunikatWysylki = komunikatWysylki
-                        )
+                    Box(modifier = Modifier.fillMaxSize().weight(1f), contentAlignment = Alignment.TopCenter) {
+                        RamkaEkranu(selectedScreen, Modifier.widthIn(max = 720.dp), zawartoscEkranu)
                     }
                 }
             } else {
                 Scaffold(
                     bottomBar = {
                         NavigationBar {
-                            items.forEach { screen ->
+                            Screen.wszystkie.forEach { screen ->
                                 NavigationBarItem(
-                                    icon = { Icon(screen.icon, contentDescription = screen.title) },
-                                    label = { Text(screen.etykieta, maxLines = 1, softWrap = false, style = MaterialTheme.typography.labelSmall) },
+                                    // Etykieta jest widoczna, więc ikona nie dubluje opisu dla czytnika ekranu
+                                    icon = { Icon(screen.icon, contentDescription = null) },
+                                    label = { Text(screen.title, maxLines = 1, softWrap = false, style = MaterialTheme.typography.labelSmall) },
                                     selected = selectedScreen == screen,
-                                    onClick = { focusManager.clearFocus(); selectedRoute = screen.route }
+                                    onClick = { wybierz(screen) }
                                 )
                             }
                         }
                     }
                 ) { innerPadding ->
+                    // consumeWindowInsets: imePadding nie dolicza wysokości dolnego paska drugi raz
                     Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(innerPadding),
-                        contentAlignment = Alignment.Center
+                        modifier = Modifier.fillMaxSize().padding(innerPadding).consumeWindowInsets(innerPadding),
+                        contentAlignment = Alignment.TopCenter
                     ) {
-                        ScreenContentRouter(
-                            screen = selectedScreen,
-                            searchQuery = searchQuery,
-                            onSearchQueryChanged = { searchQuery = it },
-                            filterCategory = filterCategory,
-                            onFilterChanged = { filterCategory = it },
-                            formName = formName,
-                            onFormNameChanged = { formName = it; formError = false; alertyVm.wyczyscKomunikat() },
-                            formEmail = formEmail,
-                            onFormEmailChanged = { formEmail = it; formError = false; alertyVm.wyczyscKomunikat() },
-                            formCount = formCount,
-                            onFormCountChanged = { formCount = it },
-                            formType = formType,
-                            onFormTypeChanged = { formType = it },
-                            formIsUrgent = formIsUrgent,
-                            onFormUrgentChanged = { formIsUrgent = it },
-                            formSubmitted = formSubmitted,
-                            formError = formError,
-                            onSubmitForm = onSubmitForm,
-                            settingNotifications = settingNotifications,
-                            onSettingNotificationsChanged = onSettingNotificationsChanged,
-                            odmowaPowiadomien = brakZgody,
-                            onOtworzUstawieniaPowiadomien = otworzUstawieniaPowiadomien,
-                            settingDarkMode = settingDarkMode,
-                            onSettingDarkModeChanged = { settingDarkMode = it; scope.launch { ustawienia?.zapiszTrybCiemny(it) } },
-                            settingOfflineMode = settingOfflineMode,
-                            onSettingOfflineModeChanged = { settingOfflineMode = it },
-                            stanAlertow = stanAlertow,
-                            onOdswiezAlerty = alertyVm::odswiez,
-                            trybSymulacji = trybSymulacji,
-                            onZmienTrybSymulacji = onZmienTrybSymulacji,
-                            wysylanie = wysylanie,
-                            komunikatWysylki = komunikatWysylki
-                        )
+                        RamkaEkranu(selectedScreen, Modifier, zawartoscEkranu)
                     }
                 }
             }
@@ -266,76 +283,32 @@ fun App(zaleznosci: Zaleznosci? = null) {
     }
 }
 
+/** Nagłówek zakładki i przewijana zawartość (przewijanie chowa klawiaturę). */
 @Composable
-fun ScreenContentRouter(
-    screen: Screen,
-    searchQuery: String,
-    onSearchQueryChanged: (String) -> Unit,
-    filterCategory: String,
-    onFilterChanged: (String) -> Unit,
-    formName: String,
-    onFormNameChanged: (String) -> Unit,
-    formEmail: String,
-    onFormEmailChanged: (String) -> Unit,
-    formCount: String,
-    onFormCountChanged: (String) -> Unit,
-    formType: String,
-    onFormTypeChanged: (String) -> Unit,
-    formIsUrgent: Boolean,
-    onFormUrgentChanged: (Boolean) -> Unit,
-    formSubmitted: Boolean,
-    formError: Boolean,
-    onSubmitForm: () -> Unit,
-    settingNotifications: Boolean,
-    onSettingNotificationsChanged: (Boolean) -> Unit,
-    odmowaPowiadomien: Boolean,
-    onOtworzUstawieniaPowiadomien: () -> Unit,
-    settingDarkMode: Boolean,
-    onSettingDarkModeChanged: (Boolean) -> Unit,
-    settingOfflineMode: Boolean,
-    onSettingOfflineModeChanged: (Boolean) -> Unit,
-    stanAlertow: StanEkranu<Alert>,
-    onOdswiezAlerty: () -> Unit,
-    trybSymulacji: TrybSymulacji,
-    onZmienTrybSymulacji: (TrybSymulacji) -> Unit,
-    wysylanie: Boolean,
-    komunikatWysylki: KomunikatWysylki?
-) {
+private fun RamkaEkranu(screen: Screen, modifier: Modifier, zawartosc: @Composable () -> Unit) {
     val scrollState = rememberScrollState()
     val focusManager = LocalFocusManager.current
-    // Przewijanie chowa klawiaturę
     LaunchedEffect(scrollState.isScrollInProgress) {
         if (scrollState.isScrollInProgress) focusManager.clearFocus()
     }
+    // Po zmianie zakładki zaczynamy od góry
+    LaunchedEffect(screen) { scrollState.scrollTo(0) }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .imePadding(),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
+    Column(modifier = modifier.fillMaxSize().imePadding()) {
         Text(
             text = screen.title,
             style = MaterialTheme.typography.headlineMedium,
-            modifier = Modifier.padding(16.dp)
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp).semantics { heading() }
         )
-
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .weight(1f)
                 .verticalScroll(scrollState)
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+                .padding(horizontal = 16.dp, vertical = 4.dp)
+                .padding(bottom = 16.dp)
         ) {
-            when (screen) {
-                is Screen.Home -> EkranStartowy(stanAlertow, onOdswiezAlerty)
-                is Screen.Search -> EkranSzukaj(searchQuery, onSearchQueryChanged, filterCategory, onFilterChanged)
-                is Screen.Notifications -> EkranPowiadomienia(settingNotifications, onSettingNotificationsChanged, settingDarkMode, onSettingDarkModeChanged, settingOfflineMode, onSettingOfflineModeChanged, stanAlertow, onOdswiezAlerty, trybSymulacji, onZmienTrybSymulacji, odmowaPowiadomien, onOtworzUstawieniaPowiadomien)
-                is Screen.Favorites -> EkranUlubione()
-                is Screen.Profile -> EkranProfil(formName, onFormNameChanged, formEmail, onFormEmailChanged, formCount, onFormCountChanged, formType, onFormTypeChanged, formIsUrgent, onFormUrgentChanged, formSubmitted, formError, onSubmitForm, wysylanie, komunikatWysylki)
-            }
+            zawartosc()
         }
     }
 }
@@ -349,8 +322,8 @@ fun OknoWyjasnieniaPowiadomien(onDalej: () -> Unit, onAnuluj: () -> Unit) {
         text = {
             Text(
                 "Aplikacja powiadomi Cię, gdy po odświeżeniu listy pojawi się nowy pilny alert " +
-                    "ewakuacyjny, oraz potwierdzi wysłanie Twojego zgłoszenia – także gdy przejdziesz " +
-                    "do innej aplikacji. Powiadomienia nie zawierają danych osobowych.\n\n" +
+                    "dla Twoich budynków lub całego kampusu, oraz potwierdzi wysłanie Twojego zgłoszenia – " +
+                    "także gdy przejdziesz do innej aplikacji. Powiadomienia nie zawierają danych osobowych.\n\n" +
                     "Jeśli system zapyta o zgodę, wybierz „Zezwól”."
             )
         },

@@ -67,20 +67,6 @@ class MaperyTest {
     }
 
     @Test
-    fun alertZeZgloszenia_pilneIZwykle() {
-        val pilne = alertZeZgloszenia("Zagrożenie pożarowe", " Jan Kowalski ", "4", pilne = true)
-        assertEquals("Zagrożenie pożarowe", pilne.tytul)
-        assertEquals(PriorytetAlertu.PILNY, pilne.priorytet)
-        assertTrue("Jan Kowalski" in pilne.tresc)
-        assertTrue("Liczba osób w grupie: 4" in pilne.tresc)
-        assertTrue("PILNE" in pilne.tresc)
-
-        val zwykle = alertZeZgloszenia("Inne", "Anna", "abc", pilne = false)
-        assertEquals(PriorytetAlertu.NORMALNY, zwykle.priorytet)
-        assertTrue("Liczba osób w grupie: 1" in zwykle.tresc)
-    }
-
-    @Test
     fun usgs_pelneZdarzenie() {
         val dto = UsgsZdarzenieDto(
             id = "us6000uehk",

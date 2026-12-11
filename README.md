@@ -3,6 +3,20 @@ This is a Kotlin Multiplatform project targeting Android and iOS.
 * [/iosApp](./iosApp/iosApp) contains an iOS application. Even if you’re sharing your UI with Compose Multiplatform, you need this entry point for your iOS app.
 * [/shared](./shared/src) contains code shared across Compose Multiplatform applications (`commonMain`, `androidMain`, `iosMain`).
 
+## Aplikacja w skrócie (stan po Etapie 7)
+
+System alertów bezpieczeństwa dla kampusu Politechniki Lubelskiej (Android + iOS, Kotlin Multiplatform, Compose Multiplatform). Pięć zakładek na dolnym pasku:
+
+| Zakładka | Do czego służy |
+|---|---|
+| **Alerty** | aktualne alerty (ntfy.sh): najpierw te, które dotyczą moich budynków, pasek stanu z godziną ostatniego sprawdzenia, tryb offline |
+| **Budynki** | 15 budynków i terenów PL, wyszukiwarka, filtry, „moje budynki” (gwiazdka), alerty danego budynku |
+| **Zgłoś** | anonimowe zgłoszenie incydentu (rodzaj, miejsce, liczba osób, opis, pilne) |
+| **Pomoc** | telefon do Straży Akademickiej i 112 jednym dotknięciem, instrukcje „co robić” (bez internetu) |
+| **Profil** | dane lokalne, powiadomienia, tryb ciemny, prywatność („Usuń moje dane”) |
+
+Opisy etapów poniżej pokazują, jak aplikacja powstawała. Zrzuty ekranu są z aktualnej wersji; tam, gdzie od tamtej pory coś się zmieniło, jest dopisek **„Stan po Etapie 7”**. Szczegóły przebudowy – sekcja [Etap 7](#etap-7---doskonalenie-przebudowa-pod-realne-użycie).
+
 ---
 
 ## Etap 1 - Interfejs użytkownika i nawigacja
@@ -35,6 +49,13 @@ W ramach pierwszego etapu projektu zaimplementowano podstawę aplikacji mobilnej
 8. **Ekran statystyk i ekran ustawień**:
    - **Statystyki** (zakładka *Ulubione*, `EkranUlubione`): trzy wartości wyliczane z listy `przykladoweElementy` (`Model.kt`): liczba wszystkich elementów, liczba w poszczególnych kategoriach (budynki, punkty zbiórki, schrony) wyświetlane na kartach oraz pasek postępu (`LinearProgressIndicator`) z odsetkiem elementów o statusie „Gotowy”.
    - **Ustawienia** (zakładka *Powiadomienia*, `EkranPowiadomienia`): trzy przełączniki (`Switch`): *Powiadomienia alarmowe*, *Tryb ciemny*, *Praca offline*; ich stan jest zachowywany przy obrocie ekranu.
+
+**Stan po Etapie 7:**
+- Pięć ekranów to teraz **Alerty, Budynki, Zgłoś, Pomoc, Profil** (`Screen` w `Model.kt`). Dolny pasek i `NavigationRail` na szerokim ekranie zostały bez zmian.
+- Wyszukiwarka z filtrami `FilterChip` jest w zakładce **Budynki** (Wszystkie / Wydziały / Akademiki / Inne / Moje).
+- Formularz z walidacją jest w zakładce **Zgłoś**. Pola: rodzaj zagrożenia i miejsce (listy rozwijane), liczba osób (klawiatura numeryczna, 1–999), opis (licznik 200 znaków), przełącznik „Pilne”. Błędy pokazują się pod polami. Imię i e-mail zostały przeniesione do Profilu i nie są wysyłane.
+- Statystyki (ostatnie 12 h / dotyczą Ciebie / pilne) są liczone z prawdziwych alertów na górze zakładki **Alerty**. Przykładowe dane `przykladoweElementy` usunięto.
+- Ustawienia (powiadomienia, tryb ciemny) są w **Profilu**. Przełącznik „Praca offline” usunięto, bo aplikacja zawsze działa offline-first.
 
 ---
 
@@ -86,11 +107,19 @@ W ramach drugiego etapu projektu (zgodnie z wymaganiami Laboratorium 3) zaimplem
    | Ulubione | brak pól do wprowadzania; wybrana zakładka Ulubione | Zakładka wybrana, statystyki widoczne | Ekran nie przechowuje własnego stanu. |
    | Profil | wypełnione pola formularza, przełącznik „Pilne” | Pola, przełącznik i komunikat o wysłaniu zachowane | `formName`, `formEmail`, `formCount`, `formIsUrgent`, `formSubmitted`, `formError`. |
 
+   **Stan po Etapie 7:** w `rememberSaveable` w `App()` są teraz:
+   - wybrana zakładka,
+   - fraza i filtr w zakładce Budynki,
+   - pola formularza Zgłoś (`kategoria`, `kodBudynku`, `liczbaOsob`, `pilne`, `opis`, `pokazBledy`),
+   - kopia robocza pól Profilu. Nie ginie przy obrocie ani przy zmianie zakładki, dopóki nie zostanie zapisana w DataStore.
+
+   `ObserwatorCyklu` ma w ekranach nazwy `Ekran_Alerty`, `Ekran_Budynki`, `Ekran_Zglos`, `Ekran_Pomoc` i `Ekran_Profil`.
+
 ---
 
 ## Etap 3 - Architektura warstwowa, nawigacja i CRUD
 
-> Uwaga: warstwa ViewModel / repozytorium / ekrany CRUD (`viewmodel/`, `data/`, `ui/IncydentScreens.kt`) jest w repozytorium, ale aktualny `App()` używa pięciu ekranów z `Ekrany.kt` i nie jest z nią połączony. Od Etapu 4 `App()` korzysta natomiast z ViewModeli warstwy sieci (`AlertyViewModel`, `TrzesieniaViewModel` → interfejsy API → Ktor) – opis w sekcji Etap 4.
+> Uwaga: warstwa ViewModel / repozytorium / ekrany CRUD (`viewmodel/`, `data/`, `ui/IncydentScreens.kt`) jest w repozytorium, ale aktualny `App()` używa pięciu ekranów z `Ekrany.kt` i nie jest z nią połączony. Od Etapu 4 `App()` korzysta z `AlertyViewModel` (→ `AlertyApi` → Ktor), a od Etapu 7 również z Room i DataStore przez ten sam ViewModel. Diagram poniżej pokazuje stan po Etapie 7.
 
 1. **Podział na warstwy** (`shared/src/commonMain/.../projekt`):
    - **UI** – `App.kt`, `ui/IncydentScreens.kt` (lista, formularz; Compose, bez logiki biznesowej),
@@ -99,11 +128,16 @@ W ramach drugiego etapu projektu (zgodnie z wymaganiami Laboratorium 3) zaimplem
 2. **Nawigacja**: dolny pasek / boczny `NavigationRail` między 5 zakładkami oraz ekran formularza (dodawanie/edycja) ze strzałką wstecz w nagłówku; stan nawigacji zachowywany przy obrocie.
 3. **CRUD** na liście zgłoszeń (zakładka Start): dodawanie (przycisk ＋), edycja, usuwanie z potwierdzeniem, oznaczanie jako ulubione (lista w zakładce Ulubione), wyszukiwanie w zakładce Szukaj.
 
-4. **Diagram warstw aplikacji** (katalog [`docs/`](./docs)): nazwy klas każdej warstwy (UI – `App`, `ScreenContentRouter`, ekrany z `Ekrany.kt`, `ObserwatorCyklu`, `ProjektTheme`, `PaskiSystemowe`; model i dane UI – `Screen`, `EwakuacjaItem`, `przykladoweElementy`; logika i dane – `IncydentViewModel`, `IncydentRepository`, `Incydent`) oraz strzałki kierunku przepływu: stan (przechowywany w `App()` przez `rememberSaveable`) płynie w dół do ekranów jako parametry, zdarzenia użytkownika wracają w górę przez callbacki, a dane do statystyk płyną z `Model.kt` do ekranu Ulubione.
+4. **Diagram warstw aplikacji** (katalog [`docs/`](./docs), zaktualizowany w Etapie 7). Pokazuje nazwy klas w każdej warstwie:
+   - **UI:** `App`, ekrany z `Ekrany.kt`, `KartaAlertu`, funkcje `expect`/`actual`,
+   - **stan:** `AlertyViewModel`, `StanEkranu`, model kampusu i kategorii,
+   - **dane:** Ktor/ntfy, Room, DataStore, powiadomienia.
+
+   Strzałki pokazują kierunek przepływu. Stan płynie w dół (ViewModel → `App()` → ekrany jako parametry), a zdarzenia użytkownika wracają w górę przez callbacki.
 
    ![Diagram warstw](docs/diagram-warstw.svg)
 
-   *Rys. 2. Diagram warstw aplikacji: stan przepływa z `App()` do ekranów, zdarzenia (kliknięcia, zmiany pól) wracają do `App()`, a dane z modelu zasilają statystyki. Linia przerywana oznacza warstwę logiki i danych obecną w repozytorium, ale niepodłączoną obecnie do `App()`.*
+   *Rys. 2. Diagram warstw aplikacji po Etapie 7. Stan przepływa z ViewModelu przez `App()` do ekranów, zdarzenia (kliknięcia, zmiany pól) wracają w górę, a dane pochodzą z ntfy.sh, Room i DataStore.*
 
 ---
 
@@ -117,6 +151,11 @@ W ramach drugiego etapu projektu (zgodnie z wymaganiami Laboratorium 3) zaimplem
 6. **Stany puste** (ikona + tekst) oraz ekrany Alerty i Profil ułożone w karty.
 7. **Obsługa klawiatury w formularzu** (`imePadding`, przewijana treść, akcje IME Next/Done, chowanie klawiatury po dotknięciu tła), chipy priorytetu w układzie zawijanym (`FlowRow`), w poziomie przycisk „+” obok listy zamiast nad kartami, ciemne warianty plakietek priorytetu, jednoliniowe pola profilu i czytelne podsumowanie przy pustych danych; w wyszukiwarce i na Profilu klawiaturę chowa klawisz Search/Done oraz dotknięcie tła (naprawa błędu na iOS, gdzie klawiatura zasłaniała dolną nawigację).
 8. Logika, ViewModel, repozytorium i nawigacja pozostały bez zmian.
+
+**Stan po Etapie 7:**
+- Przełącznik trybu ciemnego jest w Profilu (karta „Wygląd”).
+- Karta alertu ma nowy układ, opisany w Etapie 7. Treść nie jest już ucinana do 2 linii.
+- Dolny pasek ma `consumeWindowInsets`, więc na iOS klawiatura nie zostawia nad sobą pustego pasa.
 
 ---
 
@@ -235,15 +274,20 @@ Interfejsy `AlertyApi` i `TrzesieniaApi` (`network/AlertyApi.kt`, `network/Trzes
 | **Start** (`EkranStartowy`) | karta systemu + sekcja „Ostatnie trzęsienia ziemi (USGS)” – karty z magnitudą (kolor wg siły), miejscem, datą, głębokością, poziomem alarmu i oznaczeniem tsunami | ładowanie (`CircularProgressIndicator` + „Pobieranie danych…”), dane, błąd (karta w kolorze `errorContainer` z komunikatem i przyciskiem **„Spróbuj ponownie”**), brak danych (tekst + przycisk **„Odśwież”**) |
 | **Alerty** (`EkranPowiadomienia`) | dotychczasowe przełączniki ustawień (zachowane), karta trybu deweloperskiego, sekcja „Alerty ewakuacyjne (ntfy.sh)” – tytuł, treść, data i plakietka priorytetu | jw. |
 
+**Stan po Etapie 7:**
+- Cztery stany ma zakładka **Alerty** (`EkranAlerty`): ładowanie, dane, błąd z przyciskami 112 i Straży oraz brak alertów. Nad nimi jest pasek stanu z godziną ostatniego udanego sprawdzenia, a od Etapu 7 również piąty stan: dane z pamięci (offline).
+- Trzęsienia ziemi z USGS nie są już pokazywane w aplikacji, bo nie dotyczą kampusu. Warstwa `TrzesieniaApi`/`KtorTrzesieniaApi`/`TrzesieniaViewModel` została w kodzie i jest objęta testami.
+- Zrzuty poniżej pochodzą z aktualnej wersji.
+
 W nagłówku każdej sekcji jest przycisk odświeżania (ikona), zastępowany wskaźnikiem postępu w trakcie pobierania. Wspólny bezstanowy komponent: `SekcjaDanychZSieci` (`ui/EkranySieci.kt`). Podglądy `@Preview` każdego stanu obu ekranów: `ui/PodgladyEkranow.kt` (`PodgladStartLadowanie/Dane/Blad/Pusto`, `PodgladAlertyLadowanie/Dane/Blad/Pusto`).
 
 ![Stan ładowania](docs/etap4-ladowanie.png)
 
-*Rys. 3. Stan ładowania listy (zrzut z emulatora).*
+*Rys. 3. Stan ładowania zakładki Alerty (symulacja „Wolna sieć”, zrzut z emulatora).*
 
 ![Stan błędu](docs/etap4-blad.png)
 
-*Rys. 4. Stan błędu z komunikatem i przyciskiem „Spróbuj ponownie” (zrzut z emulatora).*
+*Rys. 4. Stan błędu (symulacja 404) z komunikatem, przyciskiem „Spróbuj ponownie” i telefonami alarmowymi (zrzut z emulatora).*
 
 ### 5.8 Obsługa błędów
 
@@ -260,7 +304,9 @@ Funkcja `opiszBlad(Throwable): String` (`network/OpisBledu.kt`) zamienia wyjąte
 | `kotlinx.io.IOException` (np. `UnknownHostException`, brak sieci) i błędy połączenia platformy | „Brak połączenia z internetem lub serwer jest nieosiągalny…” |
 | inne | „Wystąpił nieoczekiwany błąd: …” |
 
-**Tryb deweloperski – symulacja błędów.** W zakładce **Alerty** pod przełącznikami jest karta „Tryb deweloperski: symuluj błąd sieci” (widoczna, gdy stała `TRYB_DEWELOPERSKI = true` w `network/SymulacjaBledow.kt`). Wybór opcji od razu odświeża obie listy i dotyczy też wysyłki z Profilu:
+**Tryb deweloperski – symulacja błędów.** W zakładce **Alerty** pod przełącznikami jest karta „Tryb deweloperski: symuluj błąd sieci” (widoczna, gdy stała `TRYB_DEWELOPERSKI = true` w `network/SymulacjaBledow.kt`). Wybór opcji od razu odświeża obie listy i dotyczy też wysyłki z Profilu.
+
+**Stan po Etapie 7:** karta jest na dole **Profilu** i jest widoczna tylko w wersji debug (`TrybDeweloperski.wlaczony`: `FLAG_DEBUGGABLE` na Androidzie, `Platform.isDebugBinary` na iOS). Symulacja dotyczy listy alertów i wysyłki z zakładki **Zgłoś**.
 
 | Opcja | Co robi |
 |---|---|
@@ -276,7 +322,7 @@ Tryb samolotowy testuje się bez symulacji (włączenie w systemie, potem „Spr
 |---|---|---|
 | Normalne działanie (Brak) | Start: lista trzęsień; Alerty: lista alertów lub stan pusty | Start: 20 kart trzęsień z USGS (magnituda, miejsce, data, głębokość, alarm, oznaczenie TSUNAMI). Alerty: przy pustym temacie stan pusty „Brak alertów z ostatnich 12 godzin…” z przyciskiem „Odśwież” ([zrzut](docs/etap4-pusto.png)); po wysyłce – karta alertu |
 | Wolna sieć (opóźnienie 5 s) | stan ładowania, potem dane | przez ok. 5 s wskaźnik postępu „Pobieranie danych…” (ikona odświeżania w nagłówku zastąpiona kółkiem postępu), potem lista ([Rys. 3](docs/etap4-ladowanie.png)); przy odświeżaniu istniejącej listy lista zostaje widoczna, a kręci się tylko wskaźnik w nagłówku |
-| Tryb samolotowy (brak sieci) | stan błędu: „Brak połączenia z internetem lub serwer jest nieosiągalny…”, przycisk „Spróbuj ponownie”; po wyłączeniu trybu i ponowieniu – lista | zgodnie z oczekiwaniem (`UnknownHostException` dla `ntfy.sh` w logu) – [zrzut](docs/etap4-tryb-samolotowy.png). Po wyłączeniu trybu samolotowego i „Spróbuj ponownie” lista wraca. Uwaga: nieudane odświeżenie listy, która była już wyświetlona (Start), zastępuje ją kartą błędu – dane nie są cache'owane |
+| Tryb samolotowy (brak sieci) | stan błędu: „Brak połączenia z internetem lub serwer jest nieosiągalny…”, przycisk „Spróbuj ponownie”; po wyłączeniu trybu i ponowieniu – lista. **Po Etapie 5/7:** gdy w bazie są zapisane alerty, zamiast błędu widać je z paskiem „Brak połączenia. Pokazuję zapisane alerty z …” (zrzut) | zgodnie z oczekiwaniem (`UnknownHostException` dla `ntfy.sh` w logu) – [zrzut](docs/etap4-tryb-samolotowy.png). Po wyłączeniu trybu samolotowego i „Spróbuj ponownie” lista wraca. Uwaga: nieudane odświeżenie listy, która była już wyświetlona (Start), zastępuje ją kartą błędu – dane nie są cache'owane |
 | Błędny endpoint (404) | stan błędu: „Nie znaleziono zasobu (błąd 404)…” | „Nie znaleziono zasobu (błąd 404). Adres usługi mógł się zmienić.” na obu ekranach ([Rys. 4](docs/etap4-blad.png)). „Spróbuj ponownie” wysyła nowe zapytanie (nowy wpis `SIEC [...]` w Logcat) i – przy włączonej symulacji – pokazuje ten sam błąd. W pierwszej wersji ekran Start pokazywał tu surowy komunikat `NoTransformationFoundException` (USGS zwracał 200 z HTML) – poprawione |
 | Nieistniejący host | stan błędu: „Brak połączenia z internetem lub serwer jest nieosiągalny…” (błąd DNS to `IOException`) | zgodnie z oczekiwaniem (`UnknownHostException: Unable to resolve host "nieistniejacy-serwer-ewakuacji.invalid"`) – [zrzut](docs/etap4-blad-host.png) |
 | Przekroczenie czasu (timeout) | stan błędu: „Przekroczono czas oczekiwania na odpowiedź serwera…” | zgodnie z oczekiwaniem (`HttpRequestTimeoutException … request_timeout=1 ms`) – [zrzut](docs/etap4-blad-timeout.png) |
@@ -284,6 +330,8 @@ Tryb samolotowy testuje się bez symulacji (włączenie w systemie, potem „Spr
 | Obrót ekranu w stanie błędu | błąd zostaje, bez nowego zapytania | karta błędu 404 widoczna w poziomie i po powrocie do pionu, brak nowych wpisów `SIEC` w Logcat – [zrzut](docs/etap4-obrot-blad.png) |
 
 ### 5.9 Zapis danych przez API
+
+> **Stan po Etapie 7:** zgłoszenie wysyła się z zakładki **Zgłoś**. Jest anonimowe: zawiera kategorię, miejsce, liczbę osób, opcjonalny opis i informację „pilne”, a nie zawiera imienia ani e-maila. Tytuł ma postać „<Kategoria> – <Miejsce>”, a tagi to `kat:<KATEGORIA>` i `bud:<KOD>`. Opis z Etapu 4 poniżej dotyczy pierwszej wersji formularza w Profilu. Zrzuty pokazują nowy formularz.
 
 Formularz w zakładce **Profil** (`EkranProfil`) po walidacji (imię i e-mail wymagane – jak w Etapie 1) wysyła zgłoszenie jako alert (`POST https://ntfy.sh/`):
 
@@ -297,15 +345,15 @@ W trakcie wysyłania przycisk jest zablokowany i pokazuje `CircularProgressIndic
 
 ![Wysyłanie](docs/etap4-wysylanie.png)
 
-*Rys. 5. Przycisk zablokowany w trakcie wysyłania.*
+*Rys. 5. Przycisk zablokowany w trakcie wysyłania (zakładka Zgłoś, symulacja „Wolna sieć”).*
 
 ![Komunikat sukcesu](docs/etap4-zapis-komunikat.png)
 
-*Rys. 6. Komunikat po udanej wysyłce.*
+*Rys. 6. Komunikat po udanej wysyłce; formularz wraca do stanu początkowego.*
 
 ![Nowy alert na liście](docs/etap4-zapis-sukces.png)
 
-*Rys. 7. Wysłane zgłoszenie widoczne w zakładce Alerty.*
+*Rys. 7. Wysłane zgłoszenie widoczne w zakładce Alerty (sekcja „Dotyczą Ciebie”, bo budynek jest na liście moich budynków).*
 
 ### 5.10 Zachowanie po obrocie ekranu i po zabiciu procesu
 
@@ -319,7 +367,7 @@ W trakcie wysyłania przycisk jest zablokowany i pokazuje `CircularProgressIndic
 - Wybrane API **nie wymagają klucza**. Sprawdzono historię repozytorium (`git log -p | grep -iE "api[_-]?key|token|password|secret"`) i bieżące źródła – brak sekretów. `local.properties` jest w `.gitignore`.
 - **Gdyby API wymagało klucza:** klucz zapisuje się lokalnie w `local.properties` (nie trafia do repozytorium), np. `USGS_API_KEY=...`; skrypt Gradle odczytuje go (`Properties().load(rootProject.file("local.properties").inputStream())`) i generuje stałą – na Androidzie `buildConfigField("String", "API_KEY", "\"$klucz\"")` (`BuildConfig.API_KEY`), w KMP np. wtyczką BuildKonfig albo zadaniem generującym plik `.kt` do `build/generated`. Klucz dodaje się w jednym miejscu – w `defaultRequest { header("X-Api-Key", ...) }` w `HttpClientFactory.kt`. W CI klucz pochodzi ze zmiennej środowiskowej / sekretu repozytorium.
 - **Ryzyko klucza w aplikacji mobilnej:** plik APK/IPA trafia do użytkownika, więc każdy klucz wbudowany w aplikację można odczytać – dekompilacja (jadx, apktool), `strings` na pliku binarnym, podgląd ruchu przez proxy MITM z własnym certyfikatem na urządzeniu z rootem/jailbreakiem. Obfuskacja (R8) tylko utrudnia ten proces. Bezpieczniej jest trzymać klucz na **własnym serwerze pośredniczącym (proxy / backend)**, który dodaje klucz do zapytań, a aplikację uwierzytelniać tokenami użytkownika o krótkiej ważności; dodatkowo ograniczyć klucz u dostawcy (limity, zakres uprawnień, ograniczenie do pakietu/podpisu aplikacji) i móc go szybko unieważnić.
-- Temat ntfy jest publiczny – w wersji produkcyjnej należałoby użyć własnej instancji ntfy z kontrolą dostępu (konto + token), dlatego aplikacja nie wysyła adresu e-mail.
+- Temat ntfy jest publiczny – w wersji produkcyjnej należałoby użyć własnej instancji ntfy z kontrolą dostępu (konto + token), dlatego aplikacja nie wysyła adresu e-mail. Od Etapu 7 nie wysyła też imienia (zgłoszenie jest anonimowe), a każdy alert jest oznaczony jako „niezweryfikowany”.
 
 ### Testy jednostkowe (Etap 4)
 
@@ -350,6 +398,17 @@ W ramach piątego etapu projektu (zgodnie z wymaganiami Laboratorium 6) zaimplem
 4. **Prywatność i usuwanie danych**:
    - Umożliwiono czyszczenie danych użytkownika z poziomu repozytorium/bazy danych oraz DataStore (Zadanie 6.11).
 
+**Stan po Etapie 7:**
+- **Alerty offline-first:** każde udane pobranie zastępuje zawartość tabeli `alerty` w jednej transakcji (`AlertDao.zastap`), co jest jednocześnie retencją (okno 12 h). Bez sieci lista pochodzi z bazy, a pasek stanu informuje, z której godziny są dane.
+- **DataStore przechowuje teraz:**
+  - tryb ciemny,
+  - powiadomienia,
+  - **moje budynki** (zbiór kodów),
+  - **czas ostatniej synchronizacji**,
+  - **profil** (imię i e-mail, tylko lokalnie).
+- **„Usuń moje dane”** (Profil, z potwierdzeniem) przerywa trwające odświeżanie. Potem czyści profil, moje budynki, czas synchronizacji i tabelę alertów.
+- **Kopie zapasowe na Androidzie:** `allowBackup="false"` oraz reguły `dataExtractionRules` – dane nie trafiają do kopii w chmurze ani na nowe urządzenie.
+
 ---
 
 ## Etap 6 - powiadomienia
@@ -357,6 +416,12 @@ W ramach piątego etapu projektu (zgodnie z wymaganiami Laboratorium 6) zaimplem
 Szósty etap (Laboratorium 7): aplikacja informuje użytkownika także poza własnym oknem, za pomocą **powiadomień lokalnych**. Stan wyjściowy to commit „Etap 5” (`a434746`), od którego zaczęto prace nad tym etapem (zadanie 7.1).
 
 ### 7.2 Wybrane zdarzenia
+
+> **Stan po Etapie 7:**
+> - Zgłoszenie wysyła się z zakładki **Zgłoś**.
+> - Powiadomienie o pilnym alercie pojawia się tylko wtedy, gdy alert dotyczy **moich budynków** albo całego kampusu. Gdy nie wybrano żadnego budynku, powiadamia o wszystkich.
+> - Tytuł powiadomienia pochodzi z kategorii, np. „Pilny alert: Pożar”. Treść zawiera nazwę budynku z wbudowanej listy („Dotyczy: Wydział Elektrotechniki i Informatyki.”), nigdy tekst z publicznego tematu.
+> - Przełącznik powiadomień jest w **Profilu**.
 
 | Zdarzenie | Co wywołuje powiadomienie | Treść | Kiedy jest wyświetlane | Widoczne na ekranie blokady? |
 |---|---|---|---|---|
@@ -390,7 +455,7 @@ Delegat `UNUserNotificationCenterDelegate` (metoda `willPresentNotification` zwr
 
 **Poprawka z Etapu 5 potrzebna do zbudowania iOS.** Moduł `shared` nie kompilował się dla iOS, bo Room na platformach innych niż Android wymaga adnotacji `@ConstructedBy`. Dodano `@ConstructedBy(AppDatabaseConstructor::class)` oraz `expect object AppDatabaseConstructor` w `AppDatabase.kt`, a w `iosMain/.../DatabaseBuilder.kt` usunięto nieistniejące już `instantiateImpl()`.
 
-**Sprawdzone na symulatorze iPhone 18 Pro (iOS 27, Xcode 27.1):** aplikacja buduje się (`xcodebuild`, schemat `iosApp`), uruchamia bez awarii i działa z bazą Room i DataStore. Po włączeniu przełącznika pojawia się wyjaśnienie, a po **Dalej** okno systemowe „Projekt_mobilne Would Like to Send You Notifications”. Po **Allow** status to `Authorized`, a przełącznik pozostaje włączony ([zrzut](docs/etap6-ios-start.png)). Na iOS **nie sprawdzono** samego dostarczenia powiadomienia, ścieżki odmowy ani otwierania ustawień.
+**Sprawdzone na symulatorze iPhone 18 Pro (iOS 27, Xcode 27.1):** (zrzut z wersji po Etapie 7 – przełącznik w Profilu) aplikacja buduje się (`xcodebuild`, schemat `iosApp`), uruchamia bez awarii i działa z bazą Room i DataStore. Po włączeniu przełącznika pojawia się wyjaśnienie, a po **Dalej** okno systemowe „Projekt_mobilne Would Like to Send You Notifications”. Po **Allow** status to `Authorized`, a przełącznik pozostaje włączony ([zrzut](docs/etap6-ios-start.png)). Na iOS **nie sprawdzono** samego dostarczenia powiadomienia, ścieżki odmowy ani otwierania ustawień.
 
 ### 7.6 Połączenie ze zdarzeniami aplikacji
 
@@ -401,7 +466,7 @@ Decyzja o powiadomieniu zapada w warstwie stanu – w [`AlertyViewModel`](shared
 
 ### 7.7 Prośba o zgodę w kontekście
 
-Przełącznik **Powiadomienia alarmowe** jest w zakładce **Alerty** (karta „Powiadomienia i Ustawienia”), a pod nim widnieje opis, do czego służą powiadomienia. Aplikacja nie pyta o zgodę przy starcie. Dopiero po włączeniu przełącznika `App()` pokazuje okno `AlertDialog` „Włączyć powiadomienia?” z wyjaśnieniem (pilne alerty, potwierdzenia zgłoszeń, brak danych osobowych w treści). Przycisk **Dalej** uruchamia okno systemowe, a **Nie teraz** zamyka wyjaśnienie bez pytania systemu. Ekran tylko zgłasza zmianę przełącznika; prośbę uruchamia `App()`, a zapis wykonuje ViewModel.
+Przełącznik **Powiadomienia alarmowe** jest w zakładce **Profil** (karta „Powiadomienia”; w Etapie 6 była to zakładka Alerty), a pod nim widnieje opis, do czego służą powiadomienia. Aplikacja nie pyta o zgodę przy starcie. Dopiero po włączeniu przełącznika `App()` pokazuje okno `AlertDialog` „Włączyć powiadomienia?” z wyjaśnieniem (pilne alerty, potwierdzenia zgłoszeń, brak danych osobowych w treści). Przycisk **Dalej** uruchamia okno systemowe, a **Nie teraz** zamyka wyjaśnienie bez pytania systemu. Ekran tylko zgłasza zmianę przełącznika; prośbę uruchamia `App()`, a zapis wykonuje ViewModel.
 
 ![Wyjaśnienie przed oknem zgody](docs/etap6-wyjasnienie.png)
 
@@ -415,7 +480,7 @@ Aplikacja sprawdza też zgodę systemu przy każdym powrocie na pierwszy plan (`
 
 ![Komunikat po odmowie](docs/etap6-odmowa.png)
 
-*Rys. 9. Ekran Alerty po odmowie zgody.*
+*Rys. 9. Karta „Powiadomienia” w Profilu po odmowie zgody.*
 
 ![Powiadomienie po wysłaniu zgłoszenia](docs/etap6-powiadomienie.png)
 
@@ -423,7 +488,7 @@ Aplikacja sprawdza też zgodę systemu przy każdym powrocie na pierwszy plan (`
 
 ![Pilny alert ewakuacyjny](docs/etap6-pilny-alert.png)
 
-*Rys. 11. Powiadomienie o nowym pilnym alercie (kanał „Alerty ewakuacyjne”). Zrzut z wcześniejszej wersji, w której treść zawierała tytuł alertu. Obecnie treść jest stała („Nowy pilny alert w okolicy…”), bo tytuł z publicznego tematu ntfy może wpisać każdy.*
+*Rys. 11. Powiadomienie o nowym pilnym alercie dla jednego z moich budynków (kanał „Alerty ewakuacyjne”). Tytuł pochodzi z kategorii, a treść zawiera tylko nazwę budynku z wbudowanej listy.*
 
 Pozostałe zrzuty: [okno zgody systemu](docs/etap6-zgoda-systemowa.png), [przełącznik włączony po ponownym uruchomieniu](docs/etap6-przelaczniki.png), [iOS](docs/etap6-ios-start.png).
 
@@ -482,6 +547,106 @@ Nowy plik [`PowiadomieniaTest.kt`](shared/src/commonTest/kotlin/pl/uczelnia/proj
 - domyślnie wyłączone powiadomienia.
 
 Wynik: `./gradlew :shared:allTests` – 45 testów na Androidzie (host) i 45 na iOS (symulator), wszystkie zaliczone.
+
+## Etap 7 - doskonalenie (przebudowa pod realne użycie)
+
+Cel: aplikacja ma działać jak system alertów kampusowych Politechniki Lubelskiej, a nie jak zbiór ekranów z laboratoriów. Wymóg z Etapu 1 (pięć zakładek na dolnym pasku) został zachowany, ale zakładki dostały nowe role.
+
+### Nowe zakładki
+
+| Zakładka | Rola | Najważniejsze elementy |
+|---|---|---|
+| **Alerty** (start) | Czy coś mi grozi? | Pasek stanu („Sprawdzono: …”, tryb offline, błąd z telefonami), statystyki z danych, sekcje „Dotyczą Ciebie” i „Pozostałe budynki”. |
+| **Budynki** | Gdzie? | 15 budynków i terenów PL z adresami, wyszukiwarka, filtry `FilterChip` (Wydziały / Akademiki / Inne / Moje), gwiazdka „moje budynki”, alerty budynku po rozwinięciu. |
+| **Zgłoś** | Zgłoszenie incydentu | Najpierw 112 i Straż PL, potem formularz: rodzaj zagrożenia, miejsce (wszystkie budynki + „Cały kampus”), liczba osób, opis (200 znaków), „pilne”. **Zgłoszenie jest anonimowe.** |
+| **Pomoc** | Telefon i instrukcje | Duże przyciski 112 i Straż Akademicka PL (797 477 743, dyżur całodobowy), instrukcje „co robić” dla każdej kategorii – działają bez internetu. |
+| **Profil** | Ustawienia | Dane użytkownika (tylko lokalnie), powiadomienia (z Etapu 6), tryb ciemny, prywatność i „Usuń moje dane”. Karta symulacji błędów tylko w wersji debug. |
+
+*Tabela 7.1. Zakładki po przebudowie.*
+
+Formularz zgłoszenia nie jest już częścią Profilu. Imię i e-mail zostają na urządzeniu (DataStore) i nie są dołączane do zgłoszeń, które trafiają do publicznego tematu ntfy.
+
+### Kierowanie alertów do budynków
+
+- Model kampusu: [`Kampus.kt`](shared/src/commonMain/kotlin/pl/uczelnia/projekt/model/Kampus.kt) (budynki, kody, adresy, kontakty alarmowe) i [`KategoriaAlertu.kt`](shared/src/commonMain/kotlin/pl/uczelnia/projekt/model/KategoriaAlertu.kt) (kategoria, krótka akcja „Co robić” i instrukcja krok po kroku).
+- Zgłoszenie dostaje tagi ntfy `kat:<KATEGORIA>` i `bud:<KOD>` (np. `kat:POZAR`, `bud:WEII`, `bud:KAMPUS`). Alert bez tagu budynku traktujemy jako alert dla całego kampusu.
+- „Moje budynki” są zapisywane w DataStore. Alerty dla nich i dla całego kampusu są na górze listy, a powiadomienie o pilnym alercie przychodzi tylko wtedy, gdy alert ich dotyczy. Bez wybranych budynków użytkownik dostaje wszystko.
+- Treść powiadomienia zawiera tylko nazwy budynków z wbudowanej listy, nigdy tekst z publicznego tematu.
+
+### Uczciwe stany ekranu
+
+- Usunięto przykładowe alerty wpisane na stałe – pusta lista nie może wyglądać jak alert ani jak „wszystko w porządku” bez pokrycia.
+- Pasek stanu pokazuje godzinę ostatniego udanego sprawdzenia. Bez sieci: „Brak połączenia. Pokazuję zapisane alerty z … – mogą być nieaktualne.” Przy błędzie: przyciski 112 i Straży.
+- Pilne alerty są na górze każdej sekcji. Tytuł powiadomienia pochodzi z kategorii (np. „Pilny alert: Pożar”).
+- Karta alertu: ikona **i** nazwa kategorii, poziom jako tekst (nie tylko kolor), pełny tytuł i treść bez ucinania, „Co robić”, miejsce, czas i źródło „zgłoszenie użytkownika (niezweryfikowane)”, przy pilnym – przycisk „Zadzwoń do Straży Akademickiej”.
+
+### Dostępność (WCAG 2.2 AA – podstawy)
+
+- Karta alertu jest jednym elementem dla TalkBack/VoiceOver z pełnym opisem („Pilny alert. Pożar. … Co robić: …”).
+- Nagłówki sekcji oznaczone `semantics { heading() }`, pasek stanu i komunikaty formularza jako `liveRegion`.
+- Etykiety pod ikonami nawigacji, opisy przycisków-ikon (gwiazdka „Mój budynek: …” – stan pokazany kształtem pełna/pusta, nie tylko kolorem), listy rozwijane w formularzu z nazwą pola, wartością i błędem dla czytnika, cele dotyku ≥ 48 dp, przyciski telefonów ≥ 64 dp.
+- Tekst skaluje się z ustawieniem rozmiaru czcionki (sprawdzone przy 200%).
+
+### Higiena i prywatność
+
+- Dzwonienie przez `expect`/`actual` ([`Telefon.kt`](shared/src/commonMain/kotlin/pl/uczelnia/projekt/Telefon.kt)): Android `ACTION_DIAL` (bez uprawnienia `CALL_PHONE`, użytkownik sam zatwierdza połączenie), iOS `tel:`.
+- Tryb deweloperski (symulacja błędów sieci) tylko w wersji debug: `FLAG_DEBUGGABLE` na Androidzie, `Platform.isDebugBinary` na iOS.
+- `android:allowBackup="false"` i reguły `dataExtractionRules` ([`reguly_kopii.xml`](androidApp/src/main/res/xml/reguly_kopii.xml)) – dane nie trafiają do kopii w chmurze ani przy przenoszeniu na nowy telefon. Na iOS dane leżą w katalogu dokumentów aplikacji (objętym kopią iCloud) – do poprawy w kolejnym etapie.
+- Retencja: po każdym udanym pobraniu baza zawiera tylko alerty z ostatnich 12 godzin (podmiana w jednej transakcji Room, `AlertDao.zastap`). „Usuń moje dane” czyści profil, moje budynki, czas synchronizacji i zapisane alerty.
+- Aplikacja nie używa lokalizacji.
+
+### Ograniczenia (świadomie zostawione na kolejny etap)
+
+Temat ntfy jest publiczny, więc każdy może opublikować „alert” – stąd oznaczenie „niezweryfikowane”. Plan na kolejny etap: własny serwer (Ktor) z kontem dyspozytora, alerty podpisane kluczem (ECDSA P-256) i weryfikowane w aplikacji, cykl życia alertu (aktywny → zakończony) i powiadomienia push.
+
+### Testy (Etap 7)
+
+- [`KampusTest.kt`](shared/src/commonTest/kotlin/pl/uczelnia/projekt/model/KampusTest.kt): unikalne kody budynków, kierowanie (`dotyczy`), kategoria z tagu i z tytułu, walidacja zgłoszenia, anonimowe zgłoszenie z tagami, filtr budynków, odmiana „alert/alerty/alertów”, numer Straży, walidacja e-maila.
+- [`PowiadomieniaTest.kt`](shared/src/commonTest/kotlin/pl/uczelnia/projekt/viewmodel/PowiadomieniaTest.kt): powiadomienie tylko dla moich budynków i całego kampusu, brak tekstu z tematu w treści powiadomienia, tytuł z kategorii („Pilny alert: Awaria”, nie zawsze „ewakuacja”), zapis czasu synchronizacji i moich budynków, „Usuń moje dane”.
+
+Wynik: 56 testów na Androidzie (host) i 56 na iOS (symulator), wszystkie zaliczone.
+
+### Zrzuty ekranu (Etap 7)
+
+| Alerty | Budynki | Zgłoś (walidacja) |
+|---|---|---|
+| ![Alerty](docs/etap7-alerty.png) | ![Budynki](docs/etap7-budynki.png) | ![Zgłoś](docs/etap7-zglos.png) |
+| **Pomoc** | **Profil** | **Tryb offline** |
+| ![Pomoc](docs/etap7-pomoc.png) | ![Profil](docs/etap7-profil.png) | ![Offline](docs/etap7-offline.png) |
+
+*Rys. 13. Pięć zakładek po przebudowie oraz tryb offline (Android, emulator API 37).*
+
+| Powiadomienie dla mojego budynku | Tryb ciemny | Czcionka 200% |
+|---|---|---|
+| ![Powiadomienie](docs/etap7-powiadomienie-budynek.png) | ![Ciemny](docs/etap7-ciemny.png) | ![Czcionka 200%](docs/etap7-czcionka-200.png) |
+
+*Rys. 14. Powiadomienie o pilnym alercie dla wybranego budynku, karta alertu w trybie ciemnym i układ przy czcionce 200%.*
+
+| iOS – Alerty | iOS – Pomoc | iOS – Budynki z klawiaturą |
+|---|---|---|
+| ![iOS Alerty](docs/etap7-ios-alerty.png) | ![iOS Pomoc](docs/etap7-ios-pomoc.png) | ![iOS Budynki](docs/etap7-ios-budynki.png) |
+
+*Rys. 15. Ta sama aplikacja na iOS (symulator iPhone 18 Pro, iOS 27).*
+
+### Weryfikacja (Etap 7)
+
+- **Przegląd kodu (agent).** Znalezione i poprawione:
+  - wyścig przy „Usuń moje dane”: odświeżanie zapisywało dane z powrotem,
+  - nieatomowa retencja: anulowanie mogło wyczyścić pamięć offline,
+  - utrata niezapisanych pól Profilu przy obrocie,
+  - tytuł „ewakuacja” przy pilnej awarii,
+  - stan gwiazdki pokazywany tylko kolorem,
+  - nieopisane listy rozwijane i przełączniki dla czytnika ekranu,
+  - nieprecyzyjne teksty o prywatności.
+- **Emulator Android (agent):** wszystkie 10 scenariuszy zaliczone:
+  - 5 zakładek, filtr i gwiazdki budynków (także po ponownym uruchomieniu), walidacja i wysyłka zgłoszenia,
+  - kierowanie powiadomień: alert dla innego budynku nie wywołuje powiadomienia, alert dla mojego budynku wywołuje,
+  - tryb offline, telefon (otwiera się dialer z numerem), Profil i „Usuń moje dane”,
+  - czcionka 200%, tryb ciemny, obrót z wypełnionym formularzem.
+  
+  Brak `FATAL EXCEPTION`.
+- **Symulator iOS (agent):** zbudowany i uruchomiony. Sprawdzone wszystkie zakładki, walidacja, dialog zgody i odmowa, karta deweloperska w wersji debug. Na symulatorze nie da się zadzwonić, więc przycisk telefonu nic nie robi i aplikacja się nie zamyka.
+
 
 ---
 
