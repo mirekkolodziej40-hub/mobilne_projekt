@@ -31,7 +31,6 @@ fun App(zaleznosci: Zaleznosci? = null) {
     val scope = rememberCoroutineScope()
     val ustawienia = zaleznosci?.datastore?.let { remember { pl.uczelnia.projekt.data.UstawieniaDataStore(it) } }
     val trybCiemnyFlow by ustawienia?.trybCiemny?.collectAsState(initial = null) ?: remember { mutableStateOf(null) }
-    val powiadomieniaFlow by ustawienia?.powiadomienia?.collectAsState(initial = null) ?: remember { mutableStateOf(null) }
 
     val focusManager = LocalFocusManager.current
     val systemDark = isSystemInDarkTheme()
@@ -39,11 +38,6 @@ fun App(zaleznosci: Zaleznosci? = null) {
     var settingDarkMode by rememberSaveable { mutableStateOf(systemDark) }
     LaunchedEffect(trybCiemnyFlow) {
         trybCiemnyFlow?.let { settingDarkMode = it }
-    }
-
-    var settingNotifications by rememberSaveable { mutableStateOf(true) }
-    LaunchedEffect(powiadomieniaFlow) {
-        powiadomieniaFlow?.let { settingNotifications = it }
     }
 
     ProjektTheme(darkTheme = settingDarkMode) {
@@ -73,17 +67,62 @@ fun App(zaleznosci: Zaleznosci? = null) {
         var formError by rememberSaveable { mutableStateOf(false) }
         var formType by rememberSaveable { mutableStateOf("Zagrożenie pożarowe") }
 
-        // Stan ustawień (Zadanie 2.9)
-        var settingNotifications by rememberSaveable { mutableStateOf(true) }
+        // Stan ustawień (Zadanie 2.9); powiadomienia – Etap 6, poniżej
         var settingOfflineMode by rememberSaveable { mutableStateOf(true) }
 
         // Etap 4: ViewModele z danymi z API. Przeżywają obrót ekranu (ViewModelStore aktywności),
         // więc po obrocie nie ma ponownego pobierania; giną razem z procesem.
-        val alertyVm: AlertyViewModel = viewModel { AlertyViewModel(ZaleznosciSieci.alertyApi, zaleznosci?.db) }
+        val alertyVm: AlertyViewModel = viewModel {
+            AlertyViewModel(
+                api = ZaleznosciSieci.alertyApi,
+                db = zaleznosci?.db,
+                powiadomienia = zaleznosci?.powiadomienia,
+                ustawienia = ustawienia
+            )
+        }
         val stanAlertow by alertyVm.stan.collectAsStateWithLifecycle()
         val wysylanie by alertyVm.wysylanie.collectAsStateWithLifecycle()
         val komunikatWysylki by alertyVm.komunikat.collectAsStateWithLifecycle()
         val trybSymulacji by ZaleznosciSieci.symulacja.tryb.collectAsStateWithLifecycle()
+
+        // Etap 6 (zadania 7.7, 7.8): przełącznik powiadomień, wyjaśnienie, prośba o zgodę, odmowa.
+        // Stan przełącznika pochodzi z DataStore (przez ViewModel); bez zależności (podgląd) – stan lokalny.
+        val powiadomieniaZUstawien by alertyVm.powiadomieniaWlaczone.collectAsStateWithLifecycle()
+        var powiadomieniaLokalne by rememberSaveable { mutableStateOf(false) }
+        val settingNotifications = if (ustawienia != null) powiadomieniaZUstawien else powiadomieniaLokalne
+        var odmowaPowiadomien by rememberSaveable { mutableStateOf(false) }
+        var pokazWyjasnienie by rememberSaveable { mutableStateOf(false) }
+        var zgodaSystemu by remember { mutableStateOf(true) }
+        val poprosOZgode = rememberProsbaOPowiadomienia { przyznano ->
+            odmowaPowiadomien = !przyznano
+            zgodaSystemu = przyznano
+            powiadomieniaLokalne = przyznano
+            alertyVm.ustawPowiadomienia(przyznano)
+        }
+        val otworzUstawieniaPowiadomien = rememberOtworzUstawieniaPowiadomien()
+        // Zgoda mogła zostać wycofana w ustawieniach systemu – sprawdzamy przy każdym powrocie do aplikacji.
+        androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+            zaleznosci?.powiadomienia?.sprawdzZgode { dozwolone ->
+                zgodaSystemu = dozwolone
+                if (dozwolone) odmowaPowiadomien = false
+            }
+        }
+        val brakZgody = odmowaPowiadomien || (settingNotifications && !zgodaSystemu)
+        // Ekran tylko zgłasza zmianę; o zgodę prosimy dopiero po włączeniu opcji i po wyjaśnieniu celu.
+        val onSettingNotificationsChanged: (Boolean) -> Unit = { wlacz ->
+            if (wlacz) {
+                pokazWyjasnienie = true
+            } else {
+                powiadomieniaLokalne = false
+                alertyVm.ustawPowiadomienia(false)
+            }
+        }
+        if (pokazWyjasnienie) {
+            OknoWyjasnieniaPowiadomien(
+                onDalej = { pokazWyjasnienie = false; poprosOZgode() },
+                onAnuluj = { pokazWyjasnienie = false }
+            )
+        }
 
         // Sukces wysyłki zapisujemy w stanie formularza (rememberSaveable), jak w Etapie 2
         LaunchedEffect(komunikatWysylki) {
@@ -149,7 +188,9 @@ fun App(zaleznosci: Zaleznosci? = null) {
                             formError = formError,
                             onSubmitForm = onSubmitForm,
                             settingNotifications = settingNotifications,
-                            onSettingNotificationsChanged = { settingNotifications = it; scope.launch { ustawienia?.zapiszPowiadomienia(it) } },
+                            onSettingNotificationsChanged = onSettingNotificationsChanged,
+                            odmowaPowiadomien = brakZgody,
+                            onOtworzUstawieniaPowiadomien = otworzUstawieniaPowiadomien,
                             settingDarkMode = settingDarkMode,
                             onSettingDarkModeChanged = { settingDarkMode = it; scope.launch { ustawienia?.zapiszTrybCiemny(it) } },
                             settingOfflineMode = settingOfflineMode,
@@ -204,7 +245,9 @@ fun App(zaleznosci: Zaleznosci? = null) {
                             formError = formError,
                             onSubmitForm = onSubmitForm,
                             settingNotifications = settingNotifications,
-                            onSettingNotificationsChanged = { settingNotifications = it; scope.launch { ustawienia?.zapiszPowiadomienia(it) } },
+                            onSettingNotificationsChanged = onSettingNotificationsChanged,
+                            odmowaPowiadomien = brakZgody,
+                            onOtworzUstawieniaPowiadomien = otworzUstawieniaPowiadomien,
                             settingDarkMode = settingDarkMode,
                             onSettingDarkModeChanged = { settingDarkMode = it; scope.launch { ustawienia?.zapiszTrybCiemny(it) } },
                             settingOfflineMode = settingOfflineMode,
@@ -245,6 +288,8 @@ fun ScreenContentRouter(
     onSubmitForm: () -> Unit,
     settingNotifications: Boolean,
     onSettingNotificationsChanged: (Boolean) -> Unit,
+    odmowaPowiadomien: Boolean,
+    onOtworzUstawieniaPowiadomien: () -> Unit,
     settingDarkMode: Boolean,
     onSettingDarkModeChanged: (Boolean) -> Unit,
     settingOfflineMode: Boolean,
@@ -287,10 +332,29 @@ fun ScreenContentRouter(
             when (screen) {
                 is Screen.Home -> EkranStartowy(stanAlertow, onOdswiezAlerty)
                 is Screen.Search -> EkranSzukaj(searchQuery, onSearchQueryChanged, filterCategory, onFilterChanged)
-                is Screen.Notifications -> EkranPowiadomienia(settingNotifications, onSettingNotificationsChanged, settingDarkMode, onSettingDarkModeChanged, settingOfflineMode, onSettingOfflineModeChanged, stanAlertow, onOdswiezAlerty, trybSymulacji, onZmienTrybSymulacji)
+                is Screen.Notifications -> EkranPowiadomienia(settingNotifications, onSettingNotificationsChanged, settingDarkMode, onSettingDarkModeChanged, settingOfflineMode, onSettingOfflineModeChanged, stanAlertow, onOdswiezAlerty, trybSymulacji, onZmienTrybSymulacji, odmowaPowiadomien, onOtworzUstawieniaPowiadomien)
                 is Screen.Favorites -> EkranUlubione()
                 is Screen.Profile -> EkranProfil(formName, onFormNameChanged, formEmail, onFormEmailChanged, formCount, onFormCountChanged, formType, onFormTypeChanged, formIsUrgent, onFormUrgentChanged, formSubmitted, formError, onSubmitForm, wysylanie, komunikatWysylki)
             }
         }
     }
+}
+
+/** Zadanie 7.7: krótkie wyjaśnienie przed systemowym oknem zgody. */
+@Composable
+fun OknoWyjasnieniaPowiadomien(onDalej: () -> Unit, onAnuluj: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onAnuluj,
+        title = { Text("Włączyć powiadomienia?") },
+        text = {
+            Text(
+                "Aplikacja powiadomi Cię, gdy po odświeżeniu listy pojawi się nowy pilny alert " +
+                    "ewakuacyjny, oraz potwierdzi wysłanie Twojego zgłoszenia – także gdy przejdziesz " +
+                    "do innej aplikacji. Powiadomienia nie zawierają danych osobowych.\n\n" +
+                    "Jeśli system zapyta o zgodę, wybierz „Zezwól”."
+            )
+        },
+        confirmButton = { TextButton(onClick = onDalej) { Text("Dalej") } },
+        dismissButton = { TextButton(onClick = onAnuluj) { Text("Nie teraz") } }
+    )
 }

@@ -15,8 +15,7 @@ fun getDatabase(): AppDatabase {
     if (INSTANCE == null) {
         val dbFile = "${documentDirectory()}/incydenty.db"
         INSTANCE = Room.databaseBuilder<AppDatabase>(
-            name = dbFile,
-            factory = { AppDatabase::class.instantiateImpl() }
+            name = dbFile
         )
             .setDriver(BundledSQLiteDriver())
             .setQueryCoroutineContext(Dispatchers.IO)

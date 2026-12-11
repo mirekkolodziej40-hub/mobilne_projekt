@@ -49,6 +49,9 @@ kotlin {
             implementation(libs.compose.uiTooling)
             // Silnik HTTP dla Androida
             implementation(libs.ktor.client.okhttp)
+            // Etap 6 - okno zgody (rememberLauncherForActivityResult) i NotificationCompat
+            implementation(libs.androidx.activity.compose)
+            implementation(libs.androidx.core.ktx)
         }
         iosMain.dependencies {
             // Silnik HTTP dla iOS (NSURLSession)

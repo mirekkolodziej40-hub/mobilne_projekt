@@ -9,20 +9,28 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import okio.Path.Companion.toPath
 
-class UstawieniaDataStore(private val dataStore: DataStore<Preferences>) {
+/** Ustawienie powiadomień widziane przez warstwę stanu (zadanie 7.3) – łatwe do podmiany w testach. */
+interface Ustawienia {
+    val powiadomieniaWlaczone: Flow<Boolean>
+    suspend fun ustawPowiadomienia(wlaczone: Boolean)
+}
+
+class UstawieniaDataStore(private val dataStore: DataStore<Preferences>) : Ustawienia {
     companion object {
         val TRYB_CIEMNY = booleanPreferencesKey("tryb_ciemny")
         val POWIADOMIENIA = booleanPreferencesKey("powiadomienia")
     }
 
     val trybCiemny: Flow<Boolean?> = dataStore.data.map { it[TRYB_CIEMNY] }
-    val powiadomienia: Flow<Boolean?> = dataStore.data.map { it[POWIADOMIENIA] }
+
+    /** Domyślnie wyłączone – powiadomienia włącza dopiero użytkownik, po wyrażeniu zgody. */
+    override val powiadomieniaWlaczone: Flow<Boolean> = dataStore.data.map { it[POWIADOMIENIA] ?: false }
 
     suspend fun zapiszTrybCiemny(ciemny: Boolean) {
         dataStore.edit { it[TRYB_CIEMNY] = ciemny }
     }
 
-    suspend fun zapiszPowiadomienia(wlaczone: Boolean) {
+    override suspend fun ustawPowiadomienia(wlaczone: Boolean) {
         dataStore.edit { it[POWIADOMIENIA] = wlaczone }
     }
 }

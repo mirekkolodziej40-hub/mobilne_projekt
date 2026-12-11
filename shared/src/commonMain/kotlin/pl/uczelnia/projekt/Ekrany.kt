@@ -93,7 +93,9 @@ fun EkranPowiadomienia(
     stanAlertow: StanEkranu<Alert>,
     onOdswiezAlerty: () -> Unit,
     trybSymulacji: TrybSymulacji,
-    onZmienTrybSymulacji: (TrybSymulacji) -> Unit
+    onZmienTrybSymulacji: (TrybSymulacji) -> Unit,
+    odmowaPowiadomien: Boolean = false,
+    onOtworzUstawieniaPowiadomien: () -> Unit = {}
 ) {
     ObserwatorCyklu("Ekran_Powiadomienia")
     Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -105,6 +107,24 @@ fun EkranPowiadomienia(
                     Text("Powiadomienia alarmowe")
                     Switch(checked = settingNotifications, onCheckedChange = onSettingNotificationsChanged)
                 }
+                // Etap 6: cel powiadomień widoczny przy przełączniku (zadanie 7.7)
+                Text(
+                    "Nowe pilne alerty ewakuacyjne (po odświeżeniu listy) i potwierdzenia wysłania zgłoszeń.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                // Zadanie 7.8: odmowa nie blokuje aplikacji – informujemy, jak zmienić decyzję
+                if (odmowaPowiadomien) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        "Brak zgody systemu – powiadomienia nie będą wyświetlane. " +
+                            "Włącz je dla tej aplikacji w ustawieniach urządzenia (przycisk poniżej).",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                    TextButton(onClick = onOtworzUstawieniaPowiadomien) { Text("Otwórz ustawienia powiadomień") }
+                }
+                Spacer(modifier = Modifier.height(8.dp))
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Text("Tryb ciemny")
                     Switch(checked = settingDarkMode, onCheckedChange = onSettingDarkModeChanged)

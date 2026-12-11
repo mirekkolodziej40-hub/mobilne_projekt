@@ -6,6 +6,7 @@ import pl.uczelnia.projekt.data.db.getDatabase
 fun zaleznosciIos(): Zaleznosci {
     return Zaleznosci(
         db = getDatabase(),
-        datastore = getDataStore()
+        datastore = getDataStore(),
+        powiadomienia = PowiadomieniaIos()
     )
 }

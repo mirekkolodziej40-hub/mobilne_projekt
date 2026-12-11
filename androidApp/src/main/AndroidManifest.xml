@@ -3,6 +3,8 @@
 
     <!-- Etap 4: dostęp do sieci (ntfy.sh, USGS) -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Etap 6: powiadomienia lokalne (zgoda w czasie działania od Androida 13 / API 33) -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <application
         android:allowBackup="true"

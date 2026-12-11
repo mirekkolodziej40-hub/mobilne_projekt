@@ -352,6 +352,139 @@ W ramach piątego etapu projektu (zgodnie z wymaganiami Laboratorium 6) zaimplem
 
 ---
 
+## Etap 6 - powiadomienia
+
+Szósty etap (Laboratorium 7): aplikacja informuje użytkownika także poza własnym oknem, za pomocą **powiadomień lokalnych**. Stan wyjściowy to commit „Etap 5” (`a434746`), od którego zaczęto prace nad tym etapem (zadanie 7.1).
+
+### 7.2 Wybrane zdarzenia
+
+| Zdarzenie | Co wywołuje powiadomienie | Treść | Kiedy jest wyświetlane | Widoczne na ekranie blokady? |
+|---|---|---|---|---|
+| Wysłanie zgłoszenia | udana wysyłka formularza z zakładki **Profil** (`AlertyViewModel.wyslij`, odpowiedź 200 z ntfy.sh) | tytuł „Zgłoszenie wysłane”, treść „Zgłoszenie „<typ zgłoszenia>” zostało przekazane.” | ok. 5 s po wysłaniu, gdy przełącznik jest włączony i system pozwala na powiadomienia | tak – zawiera tylko typ zgłoszenia (np. „Zagrożenie pożarowe”), bez imienia, e-maila i liczby osób |
+| Nowy pilny alert ewakuacyjny | odświeżenie listy alertów, w której pojawił się **nowy** alert o priorytecie 5 (pilny), wysłany z innego urządzenia | tytuł „Pilny alert ewakuacyjny”, stała treść „Nowy pilny alert w okolicy. Otwórz aplikację, aby zobaczyć szczegóły.” (przy kilku: „Nowe pilne alerty w okolicy: N…”) | ok. 1 s po odświeżeniu; nie przy pierwszym pobraniu po starcie (bez zalewu powiadomień o starych alertach) i nie dla alertów wysłanych z tego urządzenia | tak – stały tekst; tytuł i treść alertu (dane zgłaszającego) są widoczne dopiero w aplikacji |
+
+*Tabela 6.1. Zdarzenia, które wywołują powiadomienia lokalne w aplikacji.*
+
+**Prywatność (wymaganie 7).** Treść alertu z ntfy.sh zawiera imię i nazwisko zgłaszającego oraz liczbę osób w grupie. Powiadomienie może być odczytane z ekranu blokady przez osobę postronną, dlatego do powiadomienia o własnym zgłoszeniu trafia wyłącznie wybrany typ zgłoszenia (z listy w formularzu), a powiadomienie o pilnym alercie ma stały tekst. Tytuł alertu z publicznego tematu ntfy może wpisać każdy, także z danymi osobowymi. Szczegóły są widoczne dopiero po odblokowaniu telefonu i otwarciu aplikacji. Dzięki temu na Androidzie powiadomienia mają widoczność `VISIBILITY_PUBLIC` – nie ma w nich nic, co trzeba ukrywać.
+
+### 7.3 Interfejs powiadomień i ustawienie
+
+- [`Powiadomienia.kt`](shared/src/commonMain/kotlin/pl/uczelnia/projekt/Powiadomienia.kt) – interfejs `Powiadomienia` z jedną funkcją `pokaz(tytul, tresc, rodzaj, opoznienieSek)`, typ `RodzajPowiadomienia` (alert ewakuacyjny / potwierdzenie zgłoszenia) oraz funkcje `expect`: `rememberProsbaOPowiadomienia(poWyniku)` (okno zgody) i `rememberOtworzUstawieniaPowiadomien()` (przejście do ustawień systemu po odmowie). Wspólny kod nie zna żadnych klas Androida ani iOS.
+- [`UstawieniaDataStore.kt`](shared/src/commonMain/kotlin/pl/uczelnia/projekt/data/UstawieniaDataStore.kt) – interfejs `Ustawienia` (`powiadomieniaWlaczone: Flow<Boolean>`, `ustawPowiadomienia()`), zaimplementowany przez `UstawieniaDataStore` (klucz `powiadomienia` w DataStore). Domyślnie **wyłączone** – wcześniej przełącznik był domyślnie włączony, co nie miało sensu bez zgody systemu.
+- `Zaleznosci` ma nowe pole `powiadomienia`; `zaleznosciAndroid()` przekazuje `PowiadomieniaAndroid`, a `zaleznosciIos()` – `PowiadomieniaIos`.
+- Przy okazji usunięto błąd z poprzedniego etapu: w `App()` druga zmienna `settingNotifications` przesłaniała tę wczytaną z DataStore, więc zapisany stan przełącznika nie był pokazywany.
+
+### 7.4 Android
+
+- `AndroidManifest.xml`: `<uses-permission android:name="android.permission.POST_NOTIFICATIONS" />`.
+- [`PowiadomieniaAndroid.kt`](shared/src/androidMain/kotlin/pl/uczelnia/projekt/PowiadomieniaAndroid.kt): dwa kanały tworzone w `init` – **„Alerty ewakuacyjne”** i **„Potwierdzenia zgłoszeń”**. Przed każdym wyświetleniem `areNotificationsEnabled()` sprawdza, czy zgoda nie została wycofana. `PendingIntent` (z `FLAG_IMMUTABLE`) otwiera aplikację po dotknięciu powiadomienia. Na Androidzie 12 i starszym nie ma okna zgody, więc prośba od razu zwraca bieżący stan `areNotificationsEnabled()` (użytkownik mógł wyłączyć powiadomienia w ustawieniach).
+- Biblioteki w `shared/androidMain`: `androidx.activity:activity-compose` (`rememberLauncherForActivityResult`) i `androidx.core:core-ktx` (`NotificationCompat`).
+
+**Ważność kanałów.** Kanał „Alerty ewakuacyjne” ma `IMPORTANCE_HIGH` (dźwięk i baner na górze ekranu): pilny alert dotyczy bezpieczeństwa ludzi i ma dotrzeć do użytkownika od razu, a takich alertów jest mało. Kanał „Potwierdzenia zgłoszeń” ma `IMPORTANCE_DEFAULT` (dźwięk, bez banera): to tylko potwierdzenie akcji, którą użytkownik sam wykonał, więc nie powinno przerywać mu pracy. Osobne kanały pozwalają wyciszyć potwierdzenia bez utraty pilnych alertów.
+
+### 7.5 iOS
+
+[`PowiadomieniaIos.kt`](shared/src/iosMain/kotlin/pl/uczelnia/projekt/PowiadomieniaIos.kt): `UNUserNotificationCenter` z wyzwalaczem czasowym (`UNTimeIntervalNotificationTrigger`, minimum 1 s), prośba o zgodę `requestAuthorizationWithOptions(Alert | Sound)` z powrotem wyniku do głównego wątku przez `dispatch_async`, a po odmowie otwarcie ustawień aplikacji (`UIApplicationOpenSettingsURLString`). `MainViewController` wywołuje teraz `App(zaleznosciIos())` – wcześniej iOS uruchamiał `App()` bez zależności (bez bazy i DataStore).
+
+Delegat `UNUserNotificationCenterDelegate` (metoda `willPresentNotification` zwraca baner, listę i dźwięk) pozwala pokazać powiadomienie także wtedy, gdy aplikacja jest na pierwszym planie. Bez niego iOS pokazuje powiadomienia tylko aplikacjom w tle, a oba zdarzenia zachodzą przy otwartej aplikacji. Funkcja `sprawdzZgode()` odczytuje `authorizationStatus` przez `getNotificationSettingsWithCompletionHandler`.
+
+**Poprawka z Etapu 5 potrzebna do zbudowania iOS.** Moduł `shared` nie kompilował się dla iOS, bo Room na platformach innych niż Android wymaga adnotacji `@ConstructedBy`. Dodano `@ConstructedBy(AppDatabaseConstructor::class)` oraz `expect object AppDatabaseConstructor` w `AppDatabase.kt`, a w `iosMain/.../DatabaseBuilder.kt` usunięto nieistniejące już `instantiateImpl()`.
+
+**Sprawdzone na symulatorze iPhone 18 Pro (iOS 27, Xcode 27.1):** aplikacja buduje się (`xcodebuild`, schemat `iosApp`), uruchamia bez awarii i działa z bazą Room i DataStore. Po włączeniu przełącznika pojawia się wyjaśnienie, a po **Dalej** okno systemowe „Projekt_mobilne Would Like to Send You Notifications”. Po **Allow** status to `Authorized`, a przełącznik pozostaje włączony ([zrzut](docs/etap6-ios-start.png)). Na iOS **nie sprawdzono** samego dostarczenia powiadomienia, ścieżki odmowy ani otwierania ustawień.
+
+### 7.6 Połączenie ze zdarzeniami aplikacji
+
+Decyzja o powiadomieniu zapada w warstwie stanu – w [`AlertyViewModel`](shared/src/commonMain/kotlin/pl/uczelnia/projekt/viewmodel/AlertyViewModel.kt), a nie w funkcji komponowalnej:
+- `wyslij()` – po udanej wysyłce sprawdza `ustawienia.powiadomieniaWlaczone.first()` i wywołuje `powiadomienia.pokaz(...)`; zapamiętuje też identyfikator wysłanego alertu,
+- `pobierz()` – porównuje identyfikatory z poprzednim pobraniem i powiadamia o nowych alertach pilnych, z pominięciem własnych. Najpierw odczytuje ustawienie, a dopiero potem aktualizuje zbiór znanych alertów. Między tymi krokami nie ma zawieszenia, więc anulowane odświeżanie nie „gubi” alertu,
+- `ustawPowiadomienia(wlaczone)` – zapis przełącznika w DataStore, `powiadomieniaWlaczone: StateFlow<Boolean>` – stan dla ekranu.
+
+### 7.7 Prośba o zgodę w kontekście
+
+Przełącznik **Powiadomienia alarmowe** jest w zakładce **Alerty** (karta „Powiadomienia i Ustawienia”), a pod nim widnieje opis, do czego służą powiadomienia. Aplikacja nie pyta o zgodę przy starcie. Dopiero po włączeniu przełącznika `App()` pokazuje okno `AlertDialog` „Włączyć powiadomienia?” z wyjaśnieniem (pilne alerty, potwierdzenia zgłoszeń, brak danych osobowych w treści). Przycisk **Dalej** uruchamia okno systemowe, a **Nie teraz** zamyka wyjaśnienie bez pytania systemu. Ekran tylko zgłasza zmianę przełącznika; prośbę uruchamia `App()`, a zapis wykonuje ViewModel.
+
+![Wyjaśnienie przed oknem zgody](docs/etap6-wyjasnienie.png)
+
+*Rys. 8. Wyjaśnienie wyświetlane przed systemowym oknem zgody.*
+
+### 7.8 Obsługa odmowy
+
+Po odmowie przełącznik zostaje wyłączony, a pod nim pojawia się czerwony komunikat „Brak zgody systemu – powiadomienia nie będą wyświetlane. Włącz je dla tej aplikacji w ustawieniach urządzenia (przycisk poniżej).” oraz przycisk **Otwórz ustawienia powiadomień**. Przycisk otwiera ekran powiadomień aplikacji w ustawieniach systemu (Android: `ACTION_APP_NOTIFICATION_SETTINGS`, iOS: `UIApplicationOpenSettingsURLString`). Reszta aplikacji (lista alertów, wysyłanie zgłoszeń) działa bez zmian.
+
+Aplikacja sprawdza też zgodę systemu przy każdym powrocie na pierwszy plan (`LifecycleEventEffect(ON_RESUME)` + `Powiadomienia.sprawdzZgode`). Gdy przełącznik jest włączony, a zgodę wycofano w ustawieniach systemu, pod przełącznikiem pojawia się ten sam komunikat. Gdy użytkownik włączy powiadomienia w ustawieniach i wróci do aplikacji, komunikat znika.
+
+![Komunikat po odmowie](docs/etap6-odmowa.png)
+
+*Rys. 9. Ekran Alerty po odmowie zgody.*
+
+![Powiadomienie po wysłaniu zgłoszenia](docs/etap6-powiadomienie.png)
+
+*Rys. 10. Panel powiadomień z powiadomieniem „Zgłoszenie wysłane”.*
+
+![Pilny alert ewakuacyjny](docs/etap6-pilny-alert.png)
+
+*Rys. 11. Powiadomienie o nowym pilnym alercie (kanał „Alerty ewakuacyjne”). Zrzut z wcześniejszej wersji, w której treść zawierała tytuł alertu. Obecnie treść jest stała („Nowy pilny alert w okolicy…”), bo tytuł z publicznego tematu ntfy może wpisać każdy.*
+
+Pozostałe zrzuty: [okno zgody systemu](docs/etap6-zgoda-systemowa.png), [przełącznik włączony po ponownym uruchomieniu](docs/etap6-przelaczniki.png), [iOS](docs/etap6-ios-start.png).
+
+### 7.9 Scenariusze
+
+Wyniki zaobserwowane na emulatorze Medium Phone (Android 17, API 37). Dla każdego scenariusza wysłano zgłoszenie z zakładki Profil i przeniesiono aplikację do tła. Po każdym scenariuszu sprawdzono Logcat: brak `FATAL EXCEPTION` i ANR aplikacji.
+
+| Scenariusz | Przełącznik w aplikacji | Uprawnienie systemowe | Wynik po wysłaniu zgłoszenia |
+|---|---|---|---|
+| Przyznanie zgody | włączony (wyjaśnienie → Dalej → Allow); po zamknięciu i ponownym uruchomieniu nadal włączony | przyznane | po ok. 5 s powiadomienie „Zgłoszenie wysłane” w kanale „Potwierdzenia zgłoszeń”; dotknięcie otwiera aplikację i usuwa powiadomienie |
+| Odmowa zgody | wyłączony | odmówione | brak powiadomienia, czerwony komunikat o braku zgody i przycisk do ustawień; zgłoszenie wysłane poprawnie |
+| Wycofanie zgody w ustawieniach systemu | włączony | wycofane | brak powiadomienia, pod przełącznikiem komunikat o braku zgody, aplikacja działa poprawnie |
+| Wyłączenie przełącznika w aplikacji | wyłączony | przyznane | brak powiadomienia |
+| Nowy pilny alert (priorytet 5) z innego urządzenia, odświeżenie listy | włączony | przyznane | powiadomienie „Pilny alert ewakuacyjny” w kanale „Alerty ewakuacyjne” (wysoka ważność); kolejne odświeżenie bez nowych alertów nie powtarza powiadomienia |
+
+*Tabela 6.2. Zachowanie aplikacji w zależności od zgody użytkownika (Android, emulator API 37).*
+
+Kanały w systemie (`dumpsys notification`): „Potwierdzenia zgłoszeń” – ważność 3 (default), „Alerty ewakuacyjne” – ważność 4 (high).
+
+### 7.10 Czy projekt potrzebuje powiadomień push?
+
+**Tak, w wersji produkcyjnej.** Najważniejsze zdarzenie – nowy pilny alert ewakuacyjny – powstaje na innym urządzeniu. Powiadomienie lokalne pojawia się tylko wtedy, gdy aplikacja sama odświeży listę, czyli gdy jest uruchomiona. Użytkownik z zamkniętą aplikacją nie dowie się o ewakuacji, a do tego potrzebne są powiadomienia push. Potwierdzenie wysłania zgłoszenia może zostać lokalne, bo jest skutkiem akcji na tym samym urządzeniu. W ramach laboratorium zrealizowano oba zdarzenia lokalnie (bez konta dewelopera Apple i projektu Firebase).
+
+```mermaid
+sequenceDiagram
+    participant A as Aplikacja (telefon)
+    participant U as FCM / APNs
+    participant S as Serwer aplikacji
+    participant N as Zgłaszający (inny telefon)
+    A->>U: 1. prośba o token urządzenia
+    U-->>A: 2. token
+    A->>S: 3. rejestracja tokenu (+ obszar / budynek)
+    N->>S: 4. nowe pilne zgłoszenie
+    S->>U: 5. wiadomość push: token + typ zagrożenia
+    U-->>A: 6. dostarczenie, system wyświetla powiadomienie
+    A->>S: 7. po dotknięciu: pobranie szczegółów alertu
+```
+
+*Rys. 12. Droga powiadomienia push od serwera do urządzenia.*
+
+Co byłoby potrzebne do integracji:
+- **Android:** projekt w konsoli Firebase, plik `google-services.json` w `androidApp`, wtyczka `com.google.gms.google-services` i biblioteka `firebase-messaging`, usługa `FirebaseMessagingService` (odbiór wiadomości i odświeżanie tokenu `onNewToken`).
+- **iOS:** płatne konto Apple Developer Program, klucz APNs (`.p8`) z identyfikatorem zespołu, włączona funkcja *Push Notifications* w Xcode, rejestracja `registerForRemoteNotifications` i przekazanie tokenu (albo wysyłanie przez FCM, które obsługuje też APNs – wtedy plik `GoogleService-Info.plist`).
+- **Serwer wysyłający:** własny backend (np. Ktor) z bazą tokenów urządzeń, który po przyjęciu pilnego zgłoszenia wywołuje FCM HTTP v1 API (konto serwisowe Google) lub APNs. Obecne ntfy.sh nie zna tokenów FCM/APNs aplikacji – trzeba by użyć ich własnej aplikacji albo postawić własny serwer ntfy z obsługą Firebase.
+
+Jakie dane przetwarza dostawca usługi (Google/Apple): token urządzenia, identyfikator aplikacji, adres IP i czas dostarczenia oraz **treść wiadomości**, jeśli jest wysyłana w powiadomieniu. Dlatego wiadomość push zawierałaby tylko typ zagrożenia i identyfikator alertu, a szczegóły (dane zgłaszającego) aplikacja pobierałaby z serwera po otwarciu – tak jak w powiadomieniach lokalnych tego etapu.
+
+### Testy (Etap 6)
+
+Nowy plik [`PowiadomieniaTest.kt`](shared/src/commonTest/kotlin/pl/uczelnia/projekt/viewmodel/PowiadomieniaTest.kt) zawiera 6 testów logiki w `AlertyViewModel`. Używa fałszywych implementacji `Powiadomienia` i `Ustawienia` i sprawdza:
+- potwierdzenie po wysyłce, bez danych osobowych w treści i bez drugiego powiadomienia o własnym alercie,
+- brak powiadomienia przy wyłączonym przełączniku,
+- powiadomienie o nowym pilnym alercie po odświeżeniu (nie przy pierwszym pobraniu i nie dwa razy),
+- brak powiadomienia o alercie niepilnym,
+- zapis i respektowanie przełącznika,
+- domyślnie wyłączone powiadomienia.
+
+Wynik: `./gradlew :shared:allTests` – 45 testów na Androidzie (host) i 45 na iOS (symulator), wszystkie zaliczone.
+
+---
+
 ### Uruchamianie aplikacji
 
 - Android app: `./gradlew :androidApp:assembleDebug`
