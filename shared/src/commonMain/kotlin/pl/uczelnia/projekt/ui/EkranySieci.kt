@@ -18,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -53,13 +54,13 @@ fun <T> SekcjaDanychZSieci(
 ) {
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(tytul, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            Text(tytul, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f).semantics { heading() })
             val trwa = stan is StanEkranu.Ladowanie || (stan is StanEkranu.Dane && stan.odswiezanie)
             if (trwa) {
                 CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.dp)
             } else {
                 IconButton(onClick = onOdswiez) {
-                    Icon(Icons.Filled.Refresh, contentDescription = "Odśwież")
+                    Icon(Icons.Filled.Refresh, contentDescription = "Odśwież: $tytul")
                 }
             }
         }
@@ -243,11 +244,14 @@ fun KartaTrzesienia(t: TrzesienieZiemi, modifier: Modifier = Modifier) {
         else -> Priorytet.NISKI
     }
     ElevatedCard(modifier = modifier.fillMaxWidth()) {
-        Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            modifier = Modifier.padding(12.dp).semantics(mergeDescendants = true) {},
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             Plakietka(t.magnituda, poziom)
             Spacer(Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
-                Text(t.miejsce, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(t.miejsce, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                 val glebokosc = t.glebokoscKm?.let { "głęb. ${it.toInt()} km" } ?: "głęb. ?"
                 Text(
                     "${t.czas} · $glebokosc · alarm: ${t.poziomAlarmu}" + if (t.ostrzezenieTsunami) " · TSUNAMI" else "",
@@ -270,7 +274,7 @@ fun KartaSymulacjiBledow(
         Column(modifier = Modifier.padding(12.dp)) {
             Text("Tryb deweloperski: symuluj błąd sieci", style = MaterialTheme.typography.titleSmall)
             Text(
-                "Dotyczy listy alertów i wysyłki zgłoszeń; zmiana od razu odświeża listę. Widoczne tylko w wersji debug.",
+                "Dotyczy alertów, wysyłki zgłoszeń i trzęsień ziemi; zmiana od razu odświeża obie listy. Widoczne tylko w wersji debug.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

@@ -32,6 +32,7 @@ import pl.uczelnia.projekt.network.ZaleznosciSieci
 import pl.uczelnia.projekt.ui.theme.ProjektTheme
 import pl.uczelnia.projekt.viewmodel.AlertyViewModel
 import pl.uczelnia.projekt.viewmodel.KomunikatWysylki
+import pl.uczelnia.projekt.viewmodel.TrzesieniaViewModel
 
 @Composable
 fun App(zaleznosci: Zaleznosci? = null) {
@@ -67,6 +68,9 @@ fun App(zaleznosci: Zaleznosci? = null) {
                 ustawienia = ustawienia
             )
         }
+        // Drugie API z Etapu 4 (USGS) – sekcja informacyjna w zakładce Pomoc
+        val trzesieniaVm: TrzesieniaViewModel = viewModel { TrzesieniaViewModel(ZaleznosciSieci.trzesieniaApi) }
+        val stanTrzesien by trzesieniaVm.stan.collectAsStateWithLifecycle()
         val stanAlertow by alertyVm.stan.collectAsStateWithLifecycle()
         val mojeBudynki by alertyVm.mojeBudynki.collectAsStateWithLifecycle()
         val ostatniaSynchronizacja by alertyVm.ostatniaSynchronizacja.collectAsStateWithLifecycle()
@@ -139,6 +143,7 @@ fun App(zaleznosci: Zaleznosci? = null) {
         val onZmienTrybSymulacji: (TrybSymulacji) -> Unit = {
             ZaleznosciSieci.symulacja.ustaw(it)
             alertyVm.odswiez()
+            trzesieniaVm.odswiez()
         }
 
         // --- Etap 6 (zadania 7.7, 7.8): przełącznik powiadomień, wyjaśnienie, prośba o zgodę, odmowa ---
@@ -207,7 +212,11 @@ fun App(zaleznosci: Zaleznosci? = null) {
                     komunikat = komunikatWysylki,
                     onZadzwon = zadzwon
                 )
-                Screen.Pomoc -> EkranPomoc(onZadzwon = zadzwon)
+                Screen.Pomoc -> EkranPomoc(
+                    onZadzwon = zadzwon,
+                    trzesienia = stanTrzesien,
+                    onOdswiezTrzesienia = trzesieniaVm::odswiez
+                )
                 Screen.Profil -> EkranProfil(
                     edycja = edycjaProfilu,
                     powiadomienia = settingNotifications,
@@ -291,8 +300,14 @@ private fun RamkaEkranu(screen: Screen, modifier: Modifier, zawartosc: @Composab
     LaunchedEffect(scrollState.isScrollInProgress) {
         if (scrollState.isScrollInProgress) focusManager.clearFocus()
     }
-    // Po zmianie zakładki zaczynamy od góry
-    LaunchedEffect(screen) { scrollState.scrollTo(0) }
+    // Po zmianie zakładki zaczynamy od góry; po obrocie (odtworzenie kompozycji) pozycja zostaje
+    var ostatniaZakladka by rememberSaveable { mutableStateOf(screen.route) }
+    LaunchedEffect(screen) {
+        if (ostatniaZakladka != screen.route) {
+            ostatniaZakladka = screen.route
+            scrollState.scrollTo(0)
+        }
+    }
 
     Column(modifier = modifier.fillMaxSize().imePadding()) {
         Text(

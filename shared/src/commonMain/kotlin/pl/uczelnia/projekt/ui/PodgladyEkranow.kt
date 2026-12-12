@@ -13,6 +13,7 @@ import pl.uczelnia.projekt.EkranPomoc
 import pl.uczelnia.projekt.WidokAlertow
 import pl.uczelnia.projekt.model.Alert
 import pl.uczelnia.projekt.model.PriorytetAlertu
+import pl.uczelnia.projekt.model.TrzesienieZiemi
 import pl.uczelnia.projekt.ui.theme.ProjektTheme
 import pl.uczelnia.projekt.viewmodel.StanEkranu
 
@@ -72,4 +73,16 @@ fun PodgladAlertyPusto() = PodgladAlerty(WidokAlertow(StanEkranu.Pusto, ostatnia
 
 @Preview
 @Composable
-fun PodgladPomoc() = Ramka { EkranPomoc(onZadzwon = {}) }
+fun PodgladPomoc() = Ramka {
+    EkranPomoc(
+        onZadzwon = {},
+        trzesienia = StanEkranu.Dane(
+            listOf(TrzesienieZiemi("us1", "northern Mid-Atlantic Ridge", "M 5.3", "11.12.2026 09:13", 10.0, "brak oceny", false, null))
+        ),
+        onOdswiezTrzesienia = {}
+    )
+}
+
+@Preview
+@Composable
+fun PodgladPomocTrzesieniaBlad() = Ramka { EkranPomoc(onZadzwon = {}, trzesienia = StanEkranu.Blad(BLAD_PRZYKLAD), onOdswiezTrzesienia = {}) }

@@ -46,6 +46,7 @@ import pl.uczelnia.projekt.model.NUMER_ALARMOWY
 import pl.uczelnia.projekt.model.PriorytetAlertu
 import pl.uczelnia.projekt.model.RodzajBudynku
 import pl.uczelnia.projekt.model.STRAZ_AKADEMICKA
+import pl.uczelnia.projekt.model.TrzesienieZiemi
 import pl.uczelnia.projekt.model.dotyczy
 import pl.uczelnia.projekt.model.formatujDate
 import pl.uczelnia.projekt.model.formatujNumer
@@ -53,6 +54,8 @@ import pl.uczelnia.projekt.model.kodyBudynkow
 import pl.uczelnia.projekt.model.nazwaMiejsca
 import pl.uczelnia.projekt.network.TrybSymulacji
 import pl.uczelnia.projekt.ui.KartaAlertu
+import pl.uczelnia.projekt.ui.KartaTrzesienia
+import pl.uczelnia.projekt.ui.SekcjaDanychZSieci
 import pl.uczelnia.projekt.ui.KartaSymulacjiBledow
 import pl.uczelnia.projekt.ui.StanBledu
 import pl.uczelnia.projekt.ui.StanLadowania
@@ -550,15 +553,35 @@ private fun <T> ListaWyboru(
 // 4. Pomoc
 // ---------------------------------------------------------------------------------------------
 
-/** Zakładka Pomoc: telefony alarmowe jednym dotknięciem i instrukcje (działają bez internetu). */
+/**
+ * Zakładka Pomoc: telefony alarmowe jednym dotknięciem i instrukcje (działają bez internetu),
+ * a na dole – informacyjnie – ostatnie silne trzęsienia ziemi z USGS (drugie API z Etapu 4).
+ */
 @Composable
-fun EkranPomoc(onZadzwon: (String) -> Unit) {
+fun EkranPomoc(
+    onZadzwon: (String) -> Unit,
+    trzesienia: StanEkranu<TrzesienieZiemi>,
+    onOdswiezTrzesienia: () -> Unit
+) {
     ObserwatorCyklu("Ekran_Pomoc")
     Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         NaglowekSekcji("Telefony alarmowe")
         PrzyciskiAlarmowe(onZadzwon, zOpisem = true)
         NaglowekSekcji("Co robić")
         KategoriaAlertu.entries.forEach { KartaInstrukcji(it) }
+        Spacer(Modifier.height(4.dp))
+        SekcjaDanychZSieci(
+            tytul = "Trzęsienia ziemi na świecie (USGS)",
+            stan = trzesienia,
+            tekstPusto = "Brak trzęsień ziemi o magnitudzie 4,5 lub większej w ostatnim czasie.",
+            onOdswiez = onOdswiezTrzesienia
+        ) { KartaTrzesienia(it) }
+        Text(
+            "Ostatnie zdarzenia o magnitudzie co najmniej 4,5 według U.S. Geological Survey. " +
+                "Informacyjnie – nie są alertami dla kampusu.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
     }
 }
 

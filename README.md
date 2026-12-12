@@ -12,7 +12,7 @@ System alertów bezpieczeństwa dla kampusu Politechniki Lubelskiej (Android + i
 | **Alerty** | aktualne alerty (ntfy.sh): najpierw te, które dotyczą moich budynków, pasek stanu z godziną ostatniego sprawdzenia, tryb offline |
 | **Budynki** | 15 budynków i terenów PL, wyszukiwarka, filtry, „moje budynki” (gwiazdka), alerty danego budynku |
 | **Zgłoś** | anonimowe zgłoszenie incydentu (rodzaj, miejsce, liczba osób, opis, pilne) |
-| **Pomoc** | telefon do Straży Akademickiej i 112 jednym dotknięciem, instrukcje „co robić” (bez internetu) |
+| **Pomoc** | telefon do Straży Akademickiej i 112 jednym dotknięciem, instrukcje „co robić” (bez internetu), na dole ostatnie trzęsienia ziemi z USGS (drugie API) |
 | **Profil** | dane lokalne, powiadomienia, tryb ciemny, prywatność („Usuń moje dane”) |
 
 Opisy etapów poniżej pokazują, jak aplikacja powstawała. Zrzuty ekranu są z aktualnej wersji; tam, gdzie od tamtej pory coś się zmieniło, jest dopisek **„Stan po Etapie 7”**. Szczegóły przebudowy – sekcja [Etap 7](#etap-7---doskonalenie-przebudowa-pod-realne-użycie).
@@ -276,10 +276,14 @@ Interfejsy `AlertyApi` i `TrzesieniaApi` (`network/AlertyApi.kt`, `network/Trzes
 
 **Stan po Etapie 7:**
 - Cztery stany ma zakładka **Alerty** (`EkranAlerty`): ładowanie, dane, błąd z przyciskami 112 i Straży oraz brak alertów. Nad nimi jest pasek stanu z godziną ostatniego udanego sprawdzenia, a od Etapu 7 również piąty stan: dane z pamięci (offline).
-- Trzęsienia ziemi z USGS nie są już pokazywane w aplikacji, bo nie dotyczą kampusu. Warstwa `TrzesieniaApi`/`KtorTrzesieniaApi`/`TrzesieniaViewModel` została w kodzie i jest objęta testami.
+- Trzęsienia ziemi z USGS (drugie API) są teraz na dole zakładki **Pomoc**, w sekcji „Trzęsienia ziemi na świecie (USGS)”. Mają te same cztery stany co wcześniej, przycisk odświeżania i obsługę symulacji błędów. `TrzesieniaViewModel` tworzy `App()`, tak jak w Etapie 4.
+
+![Trzęsienia ziemi z USGS w zakładce Pomoc](docs/etap4-trzesienia.png)
+
+*Rys. 4a. Sekcja „Trzęsienia ziemi na świecie (USGS)” w zakładce Pomoc – stan danych. [Stan błędu (404)](docs/etap4-trzesienia-blad.png).*
 - Zrzuty poniżej pochodzą z aktualnej wersji.
 
-W nagłówku każdej sekcji jest przycisk odświeżania (ikona), zastępowany wskaźnikiem postępu w trakcie pobierania. Wspólny bezstanowy komponent: `SekcjaDanychZSieci` (`ui/EkranySieci.kt`). Podglądy `@Preview` każdego stanu obu ekranów: `ui/PodgladyEkranow.kt` (`PodgladStartLadowanie/Dane/Blad/Pusto`, `PodgladAlertyLadowanie/Dane/Blad/Pusto`).
+W nagłówku każdej sekcji jest przycisk odświeżania (ikona), zastępowany wskaźnikiem postępu w trakcie pobierania. Wspólny bezstanowy komponent: `SekcjaDanychZSieci` (`ui/EkranySieci.kt`). Podglądy `@Preview` każdego stanu obu ekranów: `ui/PodgladyEkranow.kt` (`PodgladStartLadowanie/Dane/Blad/Pusto`, `PodgladAlertyLadowanie/Dane/Blad/Pusto`). Od Etapu 7: `PodgladAlertyLadowanie/Dane/DaneCiemny/Offline/Blad/Pusto` oraz `PodgladPomoc` i `PodgladPomocTrzesieniaBlad` (sekcja USGS).
 
 ![Stan ładowania](docs/etap4-ladowanie.png)
 
@@ -320,7 +324,7 @@ Tryb samolotowy testuje się bez symulacji (włączenie w systemie, potem „Spr
 
 | Scenariusz | Oczekiwane zachowanie | Zaobserwowane |
 |---|---|---|
-| Normalne działanie (Brak) | Start: lista trzęsień; Alerty: lista alertów lub stan pusty | Start: 20 kart trzęsień z USGS (magnituda, miejsce, data, głębokość, alarm, oznaczenie TSUNAMI). Alerty: przy pustym temacie stan pusty „Brak alertów z ostatnich 12 godzin…” z przyciskiem „Odśwież” ([zrzut](docs/etap4-pusto.png)); po wysyłce – karta alertu |
+| Normalne działanie (Brak) | Start (od Etapu 7: Pomoc): lista trzęsień; Alerty: lista alertów lub stan pusty | Start: 20 kart trzęsień z USGS (magnituda, miejsce, data, głębokość, alarm, oznaczenie TSUNAMI). Alerty: przy pustym temacie stan pusty „Brak alertów z ostatnich 12 godzin…” z przyciskiem „Odśwież” ([zrzut](docs/etap4-pusto.png)); po wysyłce – karta alertu |
 | Wolna sieć (opóźnienie 5 s) | stan ładowania, potem dane | przez ok. 5 s wskaźnik postępu „Pobieranie danych…” (ikona odświeżania w nagłówku zastąpiona kółkiem postępu), potem lista ([Rys. 3](docs/etap4-ladowanie.png)); przy odświeżaniu istniejącej listy lista zostaje widoczna, a kręci się tylko wskaźnik w nagłówku |
 | Tryb samolotowy (brak sieci) | stan błędu: „Brak połączenia z internetem lub serwer jest nieosiągalny…”, przycisk „Spróbuj ponownie”; po wyłączeniu trybu i ponowieniu – lista. **Po Etapie 5/7:** gdy w bazie są zapisane alerty, zamiast błędu widać je z paskiem „Brak połączenia. Pokazuję zapisane alerty z …” (zrzut) | zgodnie z oczekiwaniem (`UnknownHostException` dla `ntfy.sh` w logu) – [zrzut](docs/etap4-tryb-samolotowy.png). Po wyłączeniu trybu samolotowego i „Spróbuj ponownie” lista wraca. Uwaga: nieudane odświeżenie listy, która była już wyświetlona (Start), zastępuje ją kartą błędu – dane nie są cache'owane |
 | Błędny endpoint (404) | stan błędu: „Nie znaleziono zasobu (błąd 404)…” | „Nie znaleziono zasobu (błąd 404). Adres usługi mógł się zmienić.” na obu ekranach ([Rys. 4](docs/etap4-blad.png)). „Spróbuj ponownie” wysyła nowe zapytanie (nowy wpis `SIEC [...]` w Logcat) i – przy włączonej symulacji – pokazuje ten sam błąd. W pierwszej wersji ekran Start pokazywał tu surowy komunikat `NoTransformationFoundException` (USGS zwracał 200 z HTML) – poprawione |
@@ -559,7 +563,7 @@ Cel: aplikacja ma działać jak system alertów kampusowych Politechniki Lubelsk
 | **Alerty** (start) | Czy coś mi grozi? | Pasek stanu („Sprawdzono: …”, tryb offline, błąd z telefonami), statystyki z danych, sekcje „Dotyczą Ciebie” i „Pozostałe budynki”. |
 | **Budynki** | Gdzie? | 15 budynków i terenów PL z adresami, wyszukiwarka, filtry `FilterChip` (Wydziały / Akademiki / Inne / Moje), gwiazdka „moje budynki”, alerty budynku po rozwinięciu. |
 | **Zgłoś** | Zgłoszenie incydentu | Najpierw 112 i Straż PL, potem formularz: rodzaj zagrożenia, miejsce (wszystkie budynki + „Cały kampus”), liczba osób, opis (200 znaków), „pilne”. **Zgłoszenie jest anonimowe.** |
-| **Pomoc** | Telefon i instrukcje | Duże przyciski 112 i Straż Akademicka PL (797 477 743, dyżur całodobowy), instrukcje „co robić” dla każdej kategorii – działają bez internetu. |
+| **Pomoc** | Telefon i instrukcje | Duże przyciski 112 i Straż Akademicka PL (797 477 743, dyżur całodobowy), instrukcje „co robić” dla każdej kategorii – działają bez internetu. Na dole informacyjna sekcja trzęsień ziemi z USGS (API z Etapu 4). |
 | **Profil** | Ustawienia | Dane użytkownika (tylko lokalnie), powiadomienia (z Etapu 6), tryb ciemny, prywatność i „Usuń moje dane”. Karta symulacji błędów tylko w wersji debug. |
 
 *Tabela 7.1. Zakładki po przebudowie.*
