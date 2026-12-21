@@ -36,6 +36,8 @@ kotlin {
        }
        withHostTest {
            isIncludeAndroidResources = true
+           // Test migracji tworzy własny Context; metody z android.jar mają nie rzucać wyjątku
+           isReturnDefaultValues = true
        }
        withDeviceTestBuilder {
            sourceSetTreeName = "test"
@@ -84,6 +86,10 @@ kotlin {
             implementation(libs.kotlin.test)
             implementation(libs.kotlinx.coroutines.test)
             implementation(libs.ktor.client.mock)
+        }
+        // Natywna biblioteka SQLite dla JVM, potrzebna w teście migracji bazy
+        getByName("androidHostTest").dependencies {
+            implementation(libs.sqlite.bundled.jvm)
         }
         getByName("androidDeviceTest").dependencies {
             implementation(libs.androidx.testRunner)

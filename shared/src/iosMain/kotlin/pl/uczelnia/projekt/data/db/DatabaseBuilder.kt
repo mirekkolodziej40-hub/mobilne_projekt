@@ -18,6 +18,7 @@ fun getDatabase(): AppDatabase {
             name = dbFile
         )
             .setDriver(BundledSQLiteDriver())
+            .addMigrations(MIGRACJA_1_2)
             .setQueryCoroutineContext(Dispatchers.IO)
             .fallbackToDestructiveMigrationOnDowngrade(false)
             .build()

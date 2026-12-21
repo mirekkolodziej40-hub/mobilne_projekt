@@ -494,7 +494,10 @@ Klasa `UstawieniaDataStore` zachowuje preferencje użytkownika (tryb ciemny i po
 
 ### 5.3 Migracja schematu (zadanie 6.10)
 
-Wersję bazy zwiększono z 1 na 2: encja incydentu dostała pole `rozwiazany: Boolean`, a pliki schematów są generowane w katalogu `shared/schemas/`.
+Wersję bazy zwiększono z 1 na 2: encja incydentu dostała pole `rozwiazany: Boolean`. Migracja `MIGRACJA_1_2` (`data/db/Migracje.kt`) dodaje kolumnę poleceniem `ALTER TABLE … ADD COLUMN` z wartością domyślną 0, więc istniejące dane zostają. Jest podłączona w obu plikach `DatabaseBuilder.kt` (Android i iOS).
+
+- **Schemat:** Room generuje pliki schematów w katalogu `shared/schemas/`. Jest tam tylko `2.json`, bo baza trafiła do repozytorium od razu w wersji 2. Schemat wersji 1 użyty w teście odtworzono jako wersję 2 bez kolumny `rozwiazany`.
+- **Test:** `MigracjaBazyAndroidTest` i `MigracjaBazyIosTest` tworzą plik bazy w wersji 1 z danymi, otwierają go przez Room (który sprawdza zgodność schematu) i porównują dane po migracji.
 
 ### 5.4 Prywatność i usuwanie danych (zadanie 6.11)
 
