@@ -11,17 +11,15 @@ interface IncydentRepository {
     fun usun(id: Long)
     fun przelaczUlubiony(id: Long)
     fun znajdz(id: Long): Incydent?
+
+    /** „Usuń moje dane” – kasuje wszystkie zapisane zgłoszenia. */
+    fun usunWszystko()
 }
 
+/** Wersja w pamięci: testy i uruchomienie bez bazy (podgląd). */
 class InMemoryIncydentRepository : IncydentRepository {
-    private var nastepneId = 4L
-    private val dane = MutableStateFlow(
-        listOf(
-            Incydent(1, "Zablokowane wyjście ewakuacyjne", "Budynek A, parter", "Wyjście zastawione sprzętem.", Priorytet.WYSOKI),
-            Incydent(2, "Przegląd gaśnic", "Budynek B, I piętro", "Kontrola dat ważności gaśnic.", Priorytet.SREDNI),
-            Incydent(3, "Uszkodzone oznaczenie drogi ewakuacji", "Parking podziemny", "Brak podświetlenia znaku.", Priorytet.NISKI, ulubiony = true)
-        )
-    )
+    private var nastepneId = 1L
+    private val dane = MutableStateFlow(emptyList<Incydent>())
     override val incydenty: StateFlow<List<Incydent>> = dane
 
     override fun dodaj(tytul: String, lokalizacja: String, opis: String, priorytet: Priorytet) {
@@ -42,4 +40,8 @@ class InMemoryIncydentRepository : IncydentRepository {
     }
 
     override fun znajdz(id: Long): Incydent? = dane.value.firstOrNull { it.id == id }
+
+    override fun usunWszystko() {
+        dane.value = emptyList()
+    }
 }

@@ -34,7 +34,7 @@ System alertów bezpieczeństwa dla kampusu Politechniki Lubelskiej (Android i i
 |---|---|
 | **Alerty** | Aktualne alerty z ntfy.sh. Najpierw te, które dotyczą moich budynków, nad nimi pasek stanu z godziną ostatniego sprawdzenia. Działa także offline. |
 | **Budynki** | 15 budynków i terenów PL, wyszukiwarka, filtry, „moje budynki” (gwiazdka) i alerty danego budynku. |
-| **Zgłoś** | Anonimowe zgłoszenie incydentu: rodzaj, miejsce, liczba osób, opis, „pilne”. |
+| **Zgłoś** | Anonimowe zgłoszenie incydentu: rodzaj, miejsce, liczba osób, opis, „pilne”. Przycisk „Moje zgłoszenia” otwiera listę zapisaną na telefonie (dodawanie, edycja, usuwanie). |
 | **Pomoc** | Telefon do Straży Akademickiej i na 112 jednym dotknięciem, instrukcje „co robić” (bez internetu), na dole ostatnie trzęsienia ziemi z USGS (drugie API). |
 | **Profil** | Dane lokalne, powiadomienia, tryb ciemny, prywatność („Usuń moje dane”). |
 
@@ -163,7 +163,7 @@ Metody: „Don't keep activities” (Opcje programisty) oraz `adb shell am kill 
 
 Cel etapu (Laboratorium 4): podział aplikacji na warstwy, nawigacja z ekranem formularza i operacje CRUD.
 
-> **Stan po Etapie 7:** warstwa ViewModel / repozytorium / ekrany CRUD (`viewmodel/`, `data/`, `ui/IncydentScreens.kt`) jest w repozytorium, ale aktualny `App()` używa pięciu ekranów z `Ekrany.kt` i nie jest z nią połączony. Od Etapu 4 `App()` korzysta z `AlertyViewModel` (→ `AlertyApi` → Ktor), a od Etapu 7 również z Room i DataStore przez ten sam ViewModel. Diagram w podrozdziale 3.4 pokazuje stan po Etapie 7.
+> **Stan po Etapie 7:** ekrany CRUD z tego etapu działają w aplikacji jako **Moje zgłoszenia** w zakładce **Zgłoś** (opis w podrozdziale 7.10), a dane są w bazie Room (`DbIncydentRepository`). `InMemoryIncydentRepository` służy do testów i podglądu bez bazy. Od Etapu 4 `App()` korzysta z `AlertyViewModel` (→ `AlertyApi` → Ktor), a od Etapu 7 również z Room i DataStore przez ten sam ViewModel. Diagram w podrozdziale 3.4 pokazuje stan po Etapie 7.
 
 ### 3.1 Podział na warstwy
 
@@ -511,7 +511,7 @@ Dane użytkownika można wyczyścić z poziomu repozytorium / bazy danych oraz D
 >   - **moje budynki** (zbiór kodów),
 >   - **czas ostatniej synchronizacji**,
 >   - **profil** (imię i e-mail, tylko lokalnie).
-> - **„Usuń moje dane”** (Profil, z potwierdzeniem) przerywa trwające odświeżanie, a potem czyści profil, moje budynki, czas synchronizacji i tabelę alertów.
+> - **„Usuń moje dane”** (Profil, z potwierdzeniem) przerywa trwające odświeżanie, a potem czyści profil, moje budynki, czas synchronizacji, „Moje zgłoszenia” i tabelę alertów.
 > - **Kopie zapasowe na Androidzie:** `allowBackup="false"` oraz reguły `dataExtractionRules` – dane nie trafiają do kopii w chmurze ani na nowe urządzenie.
 
 ---
@@ -706,7 +706,7 @@ Formularz zgłoszenia nie jest już częścią Profilu. Imię i e-mail zostają 
 - **Dzwonienie** przez `expect` / `actual` ([`Telefon.kt`](shared/src/commonMain/kotlin/pl/uczelnia/projekt/Telefon.kt)): Android `ACTION_DIAL` (bez uprawnienia `CALL_PHONE`, użytkownik sam zatwierdza połączenie), iOS `tel:`.
 - **Tryb deweloperski** (symulacja błędów sieci) tylko w wersji debug: `FLAG_DEBUGGABLE` na Androidzie, `Platform.isDebugBinary` na iOS.
 - **Kopie zapasowe:** `android:allowBackup="false"` i reguły `dataExtractionRules` ([`reguly_kopii.xml`](androidApp/src/main/res/xml/reguly_kopii.xml)) – dane nie trafiają do kopii w chmurze ani przy przenoszeniu na nowy telefon. Na iOS dane leżą w katalogu dokumentów aplikacji (objętym kopią iCloud) – do poprawy w kolejnym etapie.
-- **Retencja:** po każdym udanym pobraniu baza zawiera tylko alerty z ostatnich 12 godzin (podmiana w jednej transakcji Room, `AlertDao.zastap`). „Usuń moje dane” czyści profil, moje budynki, czas synchronizacji i zapisane alerty.
+- **Retencja:** po każdym udanym pobraniu baza zawiera tylko alerty z ostatnich 12 godzin (podmiana w jednej transakcji Room, `AlertDao.zastap`). „Usuń moje dane” czyści profil, moje budynki, czas synchronizacji, „Moje zgłoszenia” i zapisane alerty.
 - **Lokalizacja:** aplikacja jej nie używa.
 
 ### 7.6 Ograniczenia (świadomie zostawione na kolejny etap)
@@ -716,6 +716,7 @@ Temat ntfy jest publiczny, więc każdy może opublikować „alert” – stąd
 ### 7.7 Testy
 
 - [`KampusTest.kt`](shared/src/commonTest/kotlin/pl/uczelnia/projekt/model/KampusTest.kt): unikalne kody budynków, kierowanie (`dotyczy`), kategoria z tagu i z tytułu, walidacja zgłoszenia, anonimowe zgłoszenie z tagami, filtr budynków, odmiana „alert / alerty / alertów”, numer Straży, walidacja e-maila.
+- [`IncydentViewModelTest.kt`](shared/src/commonTest/kotlin/pl/uczelnia/projekt/viewmodel/IncydentViewModelTest.kt): dodawanie, walidacja, edycja i usuwanie w „Moich zgłoszeniach”, kopia tylko po udanej wysyłce (5 testów dodanych po podłączeniu CRUD).
 - [`PowiadomieniaTest.kt`](shared/src/commonTest/kotlin/pl/uczelnia/projekt/viewmodel/PowiadomieniaTest.kt): powiadomienie tylko dla moich budynków i całego kampusu, brak tekstu z tematu w treści powiadomienia, tytuł z kategorii („Pilny alert: Awaria”, nie zawsze „ewakuacja”), zapis czasu synchronizacji i moich budynków, „Usuń moje dane”.
 
 **Wynik:** `./gradlew :shared:allTests` – 56 testów na Androidzie (host) i 56 na iOS (symulator), wszystkie zaliczone.
@@ -758,6 +759,32 @@ Temat ntfy jest publiczny, więc każdy może opublikować „alert” – stąd
   - tryb offline, telefon (otwiera się dialer z numerem), Profil i „Usuń moje dane”,
   - czcionka 200%, tryb ciemny, obrót z wypełnionym formularzem.
 - **Symulator iOS (agent).** Aplikacja zbudowana i uruchomiona. Sprawdzone wszystkie zakładki, walidacja, dialog zgody i odmowa, karta deweloperska w wersji debug. Na symulatorze nie da się zadzwonić, więc przycisk telefonu nic nie robi, a aplikacja się nie zamyka.
+
+### 7.10 Moje zgłoszenia (CRUD z Etapu 3)
+
+Przycisk **Moje zgłoszenia** w zakładce Zgłoś otwiera listę zapisaną w bazie Room. Na dolnym pasku nadal jest pięć zakładek.
+
+| Operacja | Jak ją wykonać |
+|---|---|
+| Dodawanie | Automatycznie po udanej wysyłce zgłoszenia albo przyciskiem ＋ (zapis bez wysyłania). |
+| Odczyt | Lista z priorytetem, miejscem i opisem, od najnowszych. |
+| Edycja | Ikona ołówka: tytuł (wymagany), lokalizacja, opis, priorytet. |
+| Usuwanie | Ikona kosza, z potwierdzeniem. „Usuń moje dane” w Profilu kasuje całą listę. |
+| Ulubione | Gwiazdka na karcie. |
+
+*Tabela 7.2. Operacje na liście „Moje zgłoszenia”.*
+
+- **Tylko na telefonie:** edycja i usunięcie nie zmieniają alertu, który został już opublikowany w ntfy. Ekran o tym informuje.
+- **Przepływ:** `EkranMojeZgloszenia` ← `IncydentViewModel` ← `IncydentRepository` ← `DbIncydentRepository` ← Room (tabele `incydenty` i `budynki`). Schemat bazy się nie zmienił.
+- **Powrót:** strzałka w nagłówku, ponowne dotknięcie zakładki Zgłoś, a na Androidzie także systemowy przycisk Wstecz (`ObslugaWstecz`, `expect` / `actual`).
+
+| Zgłoś – wejście | Lista | Edycja |
+|---|---|---|
+| ![Przycisk Moje zgłoszenia](docs/moje-zgloszenia-wejscie.png) | ![Lista zgłoszeń](docs/moje-zgloszenia-lista.png) | ![Edycja zgłoszenia](docs/moje-zgloszenia-edycja.png) |
+
+*Rys. 18. „Moje zgłoszenia” (Android, zrzuty z testu interfejsu w Robolectric). Zrzut zakładki Zgłoś na rys. 15 jest sprzed dodania przycisku.*
+
+**Wynik testów po tej zmianie:** 61 testów na Androidzie (host) i 61 na iOS (symulator), wszystkie zaliczone. Po połączeniu z migracją bazy (podrozdział 5.3): 62 na Androidzie, wszystkie zaliczone. Wyglądu ekranu na iOS jeszcze nie sprawdzono.
 
 ---
 

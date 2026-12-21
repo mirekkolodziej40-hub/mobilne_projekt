@@ -411,7 +411,9 @@ fun EkranZglos(
     onWyslij: () -> Unit,
     wysylanie: Boolean,
     komunikat: KomunikatWysylki?,
-    onZadzwon: (String) -> Unit
+    onZadzwon: (String) -> Unit,
+    liczbaZapisanych: Int,
+    onMojeZgloszenia: () -> Unit
 ) {
     ObserwatorCyklu("Ekran_Zglos")
     val focusManager = LocalFocusManager.current
@@ -428,6 +430,11 @@ fun EkranZglos(
                     OutlinedButton(onClick = { onZadzwon(STRAZ_AKADEMICKA.numer) }, modifier = Modifier.weight(1f)) { Text("Straż PL") }
                 }
             }
+        }
+
+        // Lista zapisana na telefonie (Room): przeglądanie, edycja, usuwanie
+        OutlinedButton(onClick = onMojeZgloszenia, modifier = Modifier.fillMaxWidth()) {
+            Text("Moje zgłoszenia ($liczbaZapisanych)")
         }
 
         ElevatedCard(modifier = Modifier.fillMaxWidth()) {
@@ -800,7 +807,7 @@ private fun KartaPrywatnosci(onUsunDane: () -> Unit) {
         AlertDialog(
             onDismissRequest = { potwierdz = false },
             title = { Text("Usunąć dane?") },
-            text = { Text("Usuniemy imię i e-mail, listę Twoich budynków oraz zapisane na urządzeniu alerty. Tej operacji nie można cofnąć. Alerty pojawią się znowu po odświeżeniu listy.") },
+            text = { Text("Usuniemy imię i e-mail, listę Twoich budynków, „Moje zgłoszenia” oraz zapisane na urządzeniu alerty. Tej operacji nie można cofnąć. Alerty pojawią się znowu po odświeżeniu listy.") },
             confirmButton = {
                 TextButton(onClick = { potwierdz = false; onUsunDane() }) {
                     Text("Usuń", color = MaterialTheme.colorScheme.error)

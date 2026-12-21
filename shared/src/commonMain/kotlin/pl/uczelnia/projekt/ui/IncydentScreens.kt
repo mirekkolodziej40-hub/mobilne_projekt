@@ -9,11 +9,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Place
 import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.outlined.Star
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -31,6 +31,73 @@ import androidx.compose.ui.unit.dp
 import pl.uczelnia.projekt.data.Incydent
 import pl.uczelnia.projekt.data.Priorytet
 import pl.uczelnia.projekt.ui.theme.priorytetKolory
+
+/** Wartość [EkranMojeZgloszenia] `edytowaneId` oznaczająca nowy zapis (Room nadaje identyfikatory od 1). */
+const val NOWE_ZGLOSZENIE = 0L
+
+/**
+ * „Moje zgłoszenia” – ekran otwierany z zakładki Zgłoś. Lista zapisana w Room (CRUD z Etapu 3) i formularz.
+ * [edytowaneId]: null = lista, [NOWE_ZGLOSZENIE] = dodawanie, inna wartość = edycja.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun EkranMojeZgloszenia(
+    zgloszenia: List<Incydent>,
+    edytowaneId: Long?,
+    onEdytuj: (Long?) -> Unit,
+    onZapisz: (id: Long?, tytul: String, lokalizacja: String, opis: String, priorytet: Priorytet) -> Boolean,
+    onUsun: (Long) -> Unit,
+    onPrzelaczUlubione: (Long) -> Unit,
+    onWroc: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val edytowane = zgloszenia.firstOrNull { it.id == edytowaneId }
+    // Po odtworzeniu procesu baza wczytuje się chwilę: do tego czasu pokazujemy listę, a nie pusty formularz.
+    if (edytowaneId != null && (edytowaneId == NOWE_ZGLOSZENIE || edytowane != null)) {
+        key(edytowaneId) {
+            IncydentForm(
+                incydent = edytowane,
+                onSave = { tytul, lokalizacja, opis, priorytet ->
+                    onZapisz(edytowane?.id, tytul, lokalizacja, opis, priorytet)
+                },
+                onBack = { onEdytuj(null) },
+                modifier = modifier
+            )
+        }
+        return
+    }
+    Column(modifier.fillMaxSize()) {
+        TopAppBar(
+            title = { Text("Moje zgłoszenia") },
+            navigationIcon = {
+                IconButton(onClick = onWroc) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Wróć do formularza")
+                }
+            }
+        )
+        Text(
+            "Lista jest zapisana tylko na tym telefonie. Edycja i usunięcie nie zmieniają alertu, który został już wysłany.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+        )
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            IncydentList(
+                incydenty = zgloszenia,
+                pustyTekst = "Brak zapisanych zgłoszeń. Wysłane zgłoszenia pojawią się tutaj.",
+                onEdit = { onEdytuj(it.id) },
+                onDelete = { onUsun(it.id) },
+                onToggleFavorite = { onPrzelaczUlubione(it.id) }
+            )
+            FloatingActionButton(
+                onClick = { onEdytuj(NOWE_ZGLOSZENIE) },
+                modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp)
+            ) {
+                Icon(Icons.Filled.Add, contentDescription = "Dodaj zapis bez wysyłania")
+            }
+        }
+    }
+}
 
 /** Stan pusty: ikona + krótki tekst, wyśrodkowane. */
 @Composable
@@ -129,7 +196,7 @@ fun IncydentList(
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                             IconButton(onClick = { onToggleFavorite(incydent) }) {
                                 Icon(
-                                    if (incydent.ulubiony) Icons.Filled.Star else Icons.Outlined.Star,
+                                    if (incydent.ulubiony) Icons.Filled.Star else GwiazdkaKontur,
                                     contentDescription = if (incydent.ulubiony) "Usuń z ulubionych" else "Dodaj do ulubionych",
                                     tint = if (incydent.ulubiony) MaterialTheme.colorScheme.tertiary
                                     else MaterialTheme.colorScheme.onSurfaceVariant
@@ -151,8 +218,8 @@ fun IncydentList(
     doUsuniecia?.let { cel ->
         AlertDialog(
             onDismissRequest = { doUsuniecia = null },
-            title = { Text("Usunąć element?") },
-            text = { Text("„${cel.tytul}” zostanie trwale usunięty.") },
+            title = { Text("Usunąć zgłoszenie?") },
+            text = { Text("„${cel.tytul}” zniknie z listy na tym telefonie. Tej operacji nie można cofnąć.") },
             confirmButton = {
                 TextButton(onClick = { onDelete(cel); doUsuniecia = null }) { Text("Usuń") }
             },
@@ -183,7 +250,7 @@ fun IncydentForm(
             .imePadding()
     ) {
         TopAppBar(
-            title = { Text(if (incydent == null) "Nowy element" else "Edycja elementu") },
+            title = { Text(if (incydent == null) "Nowy zapis" else "Edycja zgłoszenia") },
             navigationIcon = {
                 IconButton(onClick = onBack) {
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Wróć")

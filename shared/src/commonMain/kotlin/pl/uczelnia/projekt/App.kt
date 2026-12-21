@@ -8,6 +8,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
@@ -20,6 +21,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.launch
 import pl.uczelnia.projekt.data.DaneProfilu
+import pl.uczelnia.projekt.data.InMemoryIncydentRepository
 import pl.uczelnia.projekt.data.UstawieniaDataStore
 import pl.uczelnia.projekt.data.poprawnyEmail
 import pl.uczelnia.projekt.model.BladZgloszenia
@@ -29,10 +31,14 @@ import pl.uczelnia.projekt.model.alertZeZgloszenia
 import pl.uczelnia.projekt.model.waliduj
 import pl.uczelnia.projekt.network.TrybSymulacji
 import pl.uczelnia.projekt.network.ZaleznosciSieci
+import pl.uczelnia.projekt.ui.EkranMojeZgloszenia
 import pl.uczelnia.projekt.ui.theme.ProjektTheme
 import pl.uczelnia.projekt.viewmodel.AlertyViewModel
+import pl.uczelnia.projekt.viewmodel.IncydentViewModel
 import pl.uczelnia.projekt.viewmodel.KomunikatWysylki
 import pl.uczelnia.projekt.viewmodel.TrzesieniaViewModel
+
+private const val KLUCZ_MOICH_ZGLOSZEN = "mojeZgloszenia"
 
 @Composable
 fun App(zaleznosci: Zaleznosci? = null) {
@@ -71,6 +77,11 @@ fun App(zaleznosci: Zaleznosci? = null) {
         // Drugie API z Etapu 4 (USGS) – sekcja informacyjna w zakładce Pomoc
         val trzesieniaVm: TrzesieniaViewModel = viewModel { TrzesieniaViewModel(ZaleznosciSieci.trzesieniaApi) }
         val stanTrzesien by trzesieniaVm.stan.collectAsStateWithLifecycle()
+        // CRUD z Etapu 3 – „Moje zgłoszenia” w zakładce Zgłoś (Room; bez zależności – w pamięci)
+        val incydentVm: IncydentViewModel = viewModel {
+            IncydentViewModel(zaleznosci?.zgloszenia ?: InMemoryIncydentRepository())
+        }
+        val mojeZgloszenia by incydentVm.incydenty.collectAsStateWithLifecycle()
         val stanAlertow by alertyVm.stan.collectAsStateWithLifecycle()
         val mojeBudynki by alertyVm.mojeBudynki.collectAsStateWithLifecycle()
         val ostatniaSynchronizacja by alertyVm.ostatniaSynchronizacja.collectAsStateWithLifecycle()
@@ -106,10 +117,21 @@ fun App(zaleznosci: Zaleznosci? = null) {
         val onWyslijZgloszenie: () -> Unit = {
             if (waliduj(zgloszenie).isEmpty()) {
                 pokazBledy = false
-                alertyVm.wyslij(alertZeZgloszenia(zgloszenie))
+                alertyVm.wyslij(alertZeZgloszenia(zgloszenie), poWyslaniu = { incydentVm.zapiszWyslane(zgloszenie) })
             } else {
                 pokazBledy = true
             }
+        }
+
+        // --- Zgłoś → Moje zgłoszenia: lista i formularz edycji zamiast formularza wysyłki ---
+        var pokazMojeZgloszenia by rememberSaveable { mutableStateOf(false) }
+        var edytowaneId by rememberSaveable { mutableStateOf<Long?>(null) }
+        // Niezapisana edycja przeżywa przejście na inną zakładkę
+        val stanMoichZgloszen = rememberSaveableStateHolder()
+        val zamknijMojeZgloszenia: () -> Unit = {
+            pokazMojeZgloszenia = false
+            edytowaneId = null
+            stanMoichZgloszen.removeState(KLUCZ_MOICH_ZGLOSZEN)
         }
 
         // --- Profil: kopia robocza pól (przeżywa obrót i zmianę zakładki) ---
@@ -210,7 +232,9 @@ fun App(zaleznosci: Zaleznosci? = null) {
                     onWyslij = onWyslijZgloszenie,
                     wysylanie = wysylanie,
                     komunikat = komunikatWysylki,
-                    onZadzwon = zadzwon
+                    onZadzwon = zadzwon,
+                    liczbaZapisanych = mojeZgloszenia.size,
+                    onMojeZgloszenia = { focusManager.clearFocus(); pokazMojeZgloszenia = true }
                 )
                 Screen.Pomoc -> EkranPomoc(
                     onZadzwon = zadzwon,
@@ -228,11 +252,34 @@ fun App(zaleznosci: Zaleznosci? = null) {
                     onTrybCiemny = { settingDarkMode = it; scope.launch { ustawienia?.zapiszTrybCiemny(it) } },
                     onUsunDane = {
                         alertyVm.usunDaneUzytkownika()
+                        incydentVm.usunWszystko()
+                        zamknijMojeZgloszenia()
                         imieRobocze = ""; emailRobocze = ""; bladEmail = false; zapisano = false
                     },
                     trybSymulacji = trybSymulacji,
                     onZmienTrybSymulacji = onZmienTrybSymulacji
                 )
+            }
+        }
+
+        // Lista „Moje zgłoszenia” sama się przewija (LazyColumn), więc nie trafia do przewijanej RamkaEkranu
+        val ekran: @Composable (Modifier) -> Unit = { modifier ->
+            if (selectedScreen == Screen.Zglos && pokazMojeZgloszenia) {
+                ObslugaWstecz { if (edytowaneId != null) edytowaneId = null else zamknijMojeZgloszenia() }
+                stanMoichZgloszen.SaveableStateProvider(KLUCZ_MOICH_ZGLOSZEN) {
+                    EkranMojeZgloszenia(
+                        zgloszenia = mojeZgloszenia,
+                        edytowaneId = edytowaneId,
+                        onEdytuj = { edytowaneId = it },
+                        onZapisz = incydentVm::zapisz,
+                        onUsun = incydentVm::usun,
+                        onPrzelaczUlubione = incydentVm::przelaczUlubiony,
+                        onWroc = zamknijMojeZgloszenia,
+                        modifier = modifier
+                    )
+                }
+            } else {
+                RamkaEkranu(selectedScreen, modifier, zawartoscEkranu)
             }
         }
 
@@ -243,7 +290,12 @@ fun App(zaleznosci: Zaleznosci? = null) {
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
         ) {
             val isWideScreen = maxWidth >= 600.dp
-            val wybierz: (Screen) -> Unit = { focusManager.clearFocus(); selectedRoute = it.route }
+            val wybierz: (Screen) -> Unit = {
+                focusManager.clearFocus()
+                // Ponowne dotknięcie wybranej zakładki Zgłoś wraca do formularza wysyłki
+                if (it == Screen.Zglos && selectedScreen == Screen.Zglos) zamknijMojeZgloszenia()
+                selectedRoute = it.route
+            }
 
             if (isWideScreen) {
                 Row(modifier = Modifier.fillMaxSize()) {
@@ -260,7 +312,7 @@ fun App(zaleznosci: Zaleznosci? = null) {
                         Spacer(modifier = Modifier.weight(1f))
                     }
                     Box(modifier = Modifier.fillMaxSize().weight(1f), contentAlignment = Alignment.TopCenter) {
-                        RamkaEkranu(selectedScreen, Modifier.widthIn(max = 720.dp), zawartoscEkranu)
+                        ekran(Modifier.widthIn(max = 720.dp))
                     }
                 }
             } else {
@@ -284,7 +336,7 @@ fun App(zaleznosci: Zaleznosci? = null) {
                         modifier = Modifier.fillMaxSize().padding(innerPadding).consumeWindowInsets(innerPadding),
                         contentAlignment = Alignment.TopCenter
                     ) {
-                        RamkaEkranu(selectedScreen, Modifier, zawartoscEkranu)
+                        ekran(Modifier)
                     }
                 }
             }

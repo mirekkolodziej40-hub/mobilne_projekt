@@ -38,10 +38,11 @@ class DbIncydentRepository(
 
     override fun zapisz(incydent: Incydent) {
         scope.launch(Dispatchers.IO) {
+            // copy() z wiersza w bazie: pola spoza modelu domenowego (np. rozwiazany) zostają bez zmian
+            val entity = db.incydentDao().findById(incydent.id) ?: return@launch
             val budynekId = getOrCreateBudynek(incydent.lokalizacja)
             db.incydentDao().update(
-                IncydentEntity(
-                    id = incydent.id,
+                entity.copy(
                     tytul = incydent.tytul,
                     opis = incydent.opis,
                     priorytet = incydent.priorytet,
@@ -74,9 +75,11 @@ class DbIncydentRepository(
         return incydenty.value.firstOrNull { it.id == id }
     }
 
-    suspend fun usunWszystko() {
-        db.incydentDao().clearAll()
-        db.budynekDao().clearAll()
+    override fun usunWszystko() {
+        scope.launch(Dispatchers.IO) {
+            db.incydentDao().clearAll()
+            db.budynekDao().clearAll()
+        }
     }
 
     private suspend fun getOrCreateBudynek(nazwa: String): Long? {

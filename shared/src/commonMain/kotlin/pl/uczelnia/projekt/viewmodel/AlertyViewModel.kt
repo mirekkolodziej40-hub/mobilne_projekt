@@ -112,8 +112,11 @@ class AlertyViewModel(
         }
     }
 
-    /** Wysyła alert (POST). Ponowne kliknięcie w trakcie wysyłania jest ignorowane. */
-    fun wyslij(alert: NowyAlert) {
+    /**
+     * Wysyła alert (POST). Ponowne kliknięcie w trakcie wysyłania jest ignorowane.
+     * [poWyslaniu] wykonuje się raz, tylko po udanej wysyłce (także gdy ekran został w tym czasie obrócony).
+     */
+    fun wyslij(alert: NowyAlert, poWyslaniu: () -> Unit = {}) {
         if (_wysylanie.value) return
         _wysylanie.value = true
         _komunikat.value = null
@@ -121,6 +124,7 @@ class AlertyViewModel(
             try {
                 val wyslany = api.wyslijAlert(alert)
                 wlasneId += wyslany.id
+                poWyslaniu()
                 _komunikat.value = KomunikatWysylki.Sukces("Zgłoszenie wysłane: „${alert.tytul}”.")
                 if (czyPowiadamiac()) {
                     // Tytuł zbudowany z wybranej kategorii i budynku z listy – bez danych osobowych.
