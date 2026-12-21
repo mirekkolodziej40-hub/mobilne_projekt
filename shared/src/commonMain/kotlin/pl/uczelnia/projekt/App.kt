@@ -1,6 +1,7 @@
 package pl.uczelnia.projekt
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -344,13 +345,17 @@ fun App(zaleznosci: Zaleznosci? = null) {
     }
 }
 
-/** Nagłówek zakładki i przewijana zawartość (przewijanie chowa klawiaturę). */
+/** Nagłówek zakładki i przewijana zawartość (przewijanie palcem chowa klawiaturę). */
 @Composable
 private fun RamkaEkranu(screen: Screen, modifier: Modifier, zawartosc: @Composable () -> Unit) {
     val scrollState = rememberScrollState()
     val focusManager = LocalFocusManager.current
-    LaunchedEffect(scrollState.isScrollInProgress) {
-        if (scrollState.isScrollInProgress) focusManager.clearFocus()
+    // Tylko przeciągnięcie palcem: po otwarciu klawiatury system sam przewija do pola (też isScrollInProgress),
+    // a zabranie fokusu w tym momencie od razu zamykało klawiaturę (iOS).
+    LaunchedEffect(scrollState) {
+        scrollState.interactionSource.interactions.collect {
+            if (it is DragInteraction.Start) focusManager.clearFocus()
+        }
     }
     // Po zmianie zakładki zaczynamy od góry; po obrocie (odtworzenie kompozycji) pozycja zostaje
     var ostatniaZakladka by rememberSaveable { mutableStateOf(screen.route) }

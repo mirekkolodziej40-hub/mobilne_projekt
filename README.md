@@ -217,6 +217,7 @@ Zmiany w warstwie wizualnej wprowadzone między Etapem 3 a 4, bez zmian w dział
 > - Przełącznik trybu ciemnego jest w Profilu (karta „Wygląd”).
 > - Karta alertu ma nowy układ, opisany w Etapie 7. Treść nie jest już ucinana do 2 linii.
 > - Dolny pasek ma `consumeWindowInsets`, więc na iOS klawiatura nie zostawia nad sobą pustego pasa.
+> - Klawiaturę chowa tylko przewijanie palcem. Wcześniej chowało ją każde przewinięcie, także automatyczne po otwarciu klawiatury, przez co na iOS pole „Krótki opis” od razu traciło fokus.
 
 ---
 
@@ -565,9 +566,23 @@ Prace nad etapem zaczęto od commitu „Etap 5” (`a434746`).
 
 **Poprawka z Etapu 5 potrzebna do zbudowania iOS.** Moduł `shared` nie kompilował się dla iOS, bo Room na platformach innych niż Android wymaga adnotacji `@ConstructedBy`. Dodano `@ConstructedBy(AppDatabaseConstructor::class)` oraz `expect object AppDatabaseConstructor` w `AppDatabase.kt`, a w `iosMain/.../DatabaseBuilder.kt` usunięto nieistniejące już `instantiateImpl()`.
 
-**Sprawdzone na symulatorze iPhone 18 Pro (iOS 27, Xcode 27.1).** Aplikacja buduje się (`xcodebuild`, schemat `iosApp`), uruchamia bez awarii i działa z bazą Room i DataStore. Po włączeniu przełącznika pojawia się wyjaśnienie, a po **Dalej** okno systemowe „Projekt_mobilne Would Like to Send You Notifications”. Po **Allow** status to `Authorized`, a przełącznik pozostaje włączony ([zrzut z wersji po Etapie 7 – przełącznik w Profilu](docs/etap6-ios-start.png)). Na iOS **nie sprawdzono** samego dostarczenia powiadomienia, ścieżki odmowy ani otwierania ustawień.
+**Sprawdzone na symulatorze iPhone 18 Pro (iOS 27, Xcode 27.1).** Aplikacja buduje się (`xcodebuild`, schemat `iosApp`), uruchamia bez awarii i działa z bazą Room i DataStore. Po włączeniu przełącznika pojawia się wyjaśnienie, a po **Dalej** okno systemowe „Projekt_mobilne Would Like to Send You Notifications”. Po **Allow** status to `Authorized`, a przełącznik pozostaje włączony ([zrzut z wersji po Etapie 7 – przełącznik w Profilu](docs/etap6-ios-start.png)).
 
-> **Stan po Etapie 7:** przycisk „Otwórz ustawienia powiadomień” na iOS używa `UIApplicationOpenNotificationSettingsURLString` (iOS 16+), więc otwiera od razu ekran powiadomień aplikacji zamiast ogólnych ustawień.
+**Test dostarczania powiadomień (21.12.2026, commit `890f119`, symulator iPhone 18 Pro, iOS 27.0).** Powiadomienia lokalne docierają. Wysyłkę i pobieranie alertów sprawdzono na lokalnym serwerze zastępczym zamiast ntfy.sh, bo symulator nie łączył się wtedy z ntfy.sh. Na prawdziwym iPhonie testu nie wykonano.
+
+| Scenariusz | Wynik na iOS |
+|---|---|
+| Pierwsze uruchomienie | przełącznik powiadomień wyłączony, brak awarii |
+| Odmowa zgody | przełącznik wyłączony, czerwony komunikat i przycisk do ustawień |
+| Przywrócenie zgody w ustawieniach | po powrocie komunikat znika, przełącznik trzeba włączyć ponownie, system nie pyta drugi raz |
+| Przycisk „Otwórz ustawienia powiadomień” | **niezgodnie z oczekiwaniem:** otworzył główny ekran Ustawień zamiast ekranu powiadomień aplikacji (przyczyna nieustalona, do sprawdzenia na iPhonie) |
+| Wysłanie zgłoszenia, aplikacja otwarta | baner „Zgłoszenie wysłane” po ok. 6–7 s |
+| Wysłanie zgłoszenia, aplikacja w tle | baner na ekranie głównym po ok. 6 s, dotknięcie otwiera aplikację |
+| Nowy pilny alert po odświeżeniu listy | baner „Pilny alert: Inne zagrożenie” po ok. 1–2 s, kolejne odświeżenie go nie powtarza |
+
+*Tabela 6.2. Powiadomienia lokalne na iOS (symulator).*
+
+> **Stan po Etapie 7:** przycisk „Otwórz ustawienia powiadomień” na iOS używa `UIApplicationOpenNotificationSettingsURLString` (iOS 16+), który powinien otwierać od razu ekran powiadomień aplikacji. W teście na symulatorze otworzył się główny ekran Ustawień (tabela 6.2).
 
 ### 6.6 Połączenie ze zdarzeniami aplikacji (zadanie 7.6)
 
@@ -616,7 +631,7 @@ Wyniki zaobserwowane na emulatorze Medium Phone (Android 17, API 37). W każdym 
 | Wyłączenie przełącznika w aplikacji | wyłączony | przyznane | brak powiadomienia |
 | Nowy pilny alert (priorytet 5) z innego urządzenia, odświeżenie listy | włączony | przyznane | powiadomienie „Pilny alert ewakuacyjny” w kanale „Alerty ewakuacyjne” (wysoka ważność); kolejne odświeżenie bez nowych alertów nie powtarza powiadomienia |
 
-*Tabela 6.2. Zachowanie aplikacji w zależności od zgody użytkownika (Android, emulator API 37).*
+*Tabela 6.3. Zachowanie aplikacji w zależności od zgody użytkownika (Android, emulator API 37).*
 
 Kanały w systemie (`dumpsys notification`): „Potwierdzenia zgłoszeń” – ważność 3 (default), „Alerty ewakuacyjne” – ważność 4 (high).
 
